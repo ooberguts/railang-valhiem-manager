@@ -25,6 +25,7 @@ Run without arguments for the menu, or use:
 .\railang-valhiem-manager.exe install --offline
 .\railang-valhiem-manager.exe update
 .\railang-valhiem-manager.exe --help
+.\railang-valhiem-manager.exe --version
 ```
 
 `--game PATH`, `--base PATH`, `--packages PATH`, and `--profile PATH` override the corresponding paths for `check` and `install`. Offline mode uses local archives only. The menu can also select a game folder or base ZIP for the current session.
@@ -33,4 +34,4 @@ Run without arguments for the menu, or use:
 
 On Windows, install a current stable Rust MSVC toolchain and run `cargo test --locked` and `cargo build --release --locked`. Set `RAILANG_GITHUB_REPOSITORY=OWNER/REPO` at build time to enable the GitHub release updater; the GitHub Actions build sets this automatically.
 
-For a release, update the package version and lockfile, commit them, then push a matching tag such as `v0.1.0`. The Windows workflow tests and builds the executable, validates the tag against Cargo's version, and publishes the raw executable as a GitHub Release asset. The repository's Actions settings must permit the workflow to write repository contents.
+For a release, update the version in `Cargo.toml` and in the `railang-valhiem-manager` entry in `Cargo.lock`. Commit the changes and push a matching tag such as `v0.1.2`. The Windows workflow tests and builds the executable, validates the tag against Cargo's version, and publishes it under Releases. For version-only changes, you can edit both files directly and leave the compilation to GitHub.

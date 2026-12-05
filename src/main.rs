@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 
 use installer::{Installer, Result};
 
-const HELP: &str = "+railang valhiem manager
+const HELP: &str = "railang valhiem manager
 
   check      Inspect the game folder and package cache without downloading or installing
   install    Download pinned packages and install available mods
@@ -21,6 +21,7 @@ Options
   --profile PATH    Override the mod list JSON
   --offline         Use local archives only
   --help            Show this help
+  --version         Show the installed manager version
 
 With no arguments, the app opens an interactive menu.";
 
@@ -41,6 +42,10 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
     let action = args.next().unwrap_or_default();
     if action == "--help" || action == "-h" {
         println!("{HELP}");
+        return Ok(());
+    }
+    if action == "--version" || action == "-V" {
+        println!("railang valhiem manager {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if action == "update" && args.len() == 0 {
