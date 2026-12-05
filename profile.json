@@ -40,11 +40,11 @@
   ],
   "mods": [
     {
-      "name": "WackyEpicMMOSystem 1.9.66",
+      "name": "WackyEpicMMOSystem 1.9.78",
       "folder": "WackyEpicMMOSystem",
-      "archive": "WackyMole-WackyEpicMMOSystem-1.9.66.zip",
-      "url": "https://thunderstore.io/package/download/WackyMole/WackyEpicMMOSystem/1.9.66/",
-      "sha256": "c9ce9bae2ea36115ea8a410ec5b5a0523a9e4b915373baf95b13d814be94b9fb"
+      "archive": "WackyMole-WackyEpicMMOSystem-1.9.78.zip",
+      "url": "https://thunderstore.io/package/download/WackyMole/WackyEpicMMOSystem/1.9.78/",
+      "sha256": "d98c9448851b05868818fc223269dba07186edf9cc693a62fc3e14516363612a"
     },
     {
       "name": "JsonDotNET 13.0.4",
@@ -66,6 +66,20 @@
       "archive": "RandyKnapp-EpicLoot-0.16.1.zip",
       "url": "https://thunderstore.io/package/download/RandyKnapp/EpicLoot/0.16.1/",
       "sha256": "dc17bbb5bc1f2d7bd36c465635307fadacba0c696f74cc26ed83d94069d70c75"
+    },
+    {
+      "name": "Warfare 1.9.6",
+      "folder": "Warfare",
+      "archive": "Therzie-Warfare-1.9.6.zip",
+      "url": "https://thunderstore.io/package/download/Therzie/Warfare/1.9.6/",
+      "sha256": "e9d3f58379aee81a1680d9161c740ea31d8bc9921f94a29440b74a39b0db5045"
+    },
+    {
+      "name": "Wizardry 1.2.3",
+      "folder": "Wizardry",
+      "archive": "Therzie-Wizardry-1.2.3.zip",
+      "url": "https://thunderstore.io/package/download/Therzie/Wizardry/1.2.3/",
+      "sha256": "a8117b7bfcc2b38dff0c3bf22d1f87db25e136f413b0367571e07e671d4de39f"
     },
     {
       "name": "Fimbul Armory 1.0.0",

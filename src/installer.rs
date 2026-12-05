@@ -983,6 +983,11 @@ mod tests {
         let profile: Profile = serde_json::from_str(EMBEDDED_PROFILE).unwrap();
         let captain = &profile.mods[2];
         let epic = &profile.mods[3];
+        let armory = profile
+            .mods
+            .iter()
+            .find(|package| package.folder == "FimbulArmory")
+            .unwrap();
         assert_eq!(
             destination(&["CaptainSkillTree.dll"], Some(captain)).unwrap(),
             PathBuf::from("BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll")
@@ -994,7 +999,7 @@ mod tests {
         assert_eq!(
             destination(
                 &["ServerMod", "BepInEx", "plugins", "Armory.dll"],
-                Some(&profile.mods[4])
+                Some(armory)
             )
             .unwrap(),
             PathBuf::from("BepInEx/plugins/FimbulArmory/Armory.dll")

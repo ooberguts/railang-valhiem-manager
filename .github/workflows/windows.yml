@@ -79,7 +79,11 @@ jobs:
             'BepInEx/plugins/WackyEpicMMOSystem/EpicMMOSystem.dll',
             'BepInEx/plugins/JsonDotNET/Newtonsoft.Json.dll',
             'BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll',
-            'BepInEx/plugins/EpicLoot/EpicLoot.dll'
+            'BepInEx/plugins/EpicLoot/EpicLoot.dll',
+            'BepInEx/plugins/Warfare/Warfare.dll',
+            'BepInEx/plugins/Wizardry/Wizardry.dll',
+            'BepInEx/config/TherzieTranslations/Warfare/Warfare.German.yml',
+            'BepInEx/config/TherzieTranslations/Wizardry/Wizardry.German.yml'
           )
           foreach ($file in $expectedFiles) {
             if (!(Test-Path -LiteralPath (Join-Path $fixture $file) -PathType Leaf)) {
