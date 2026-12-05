@@ -27,6 +27,8 @@ enum Work {
 #[derive(Default)]
 struct Ui {
     window: nwg::Window,
+    landscape: nwg::ImageFrame,
+    landscape_bitmap: nwg::Bitmap,
     title: nwg::Label,
     version: nwg::Label,
     subtitle: nwg::Label,
@@ -235,7 +237,7 @@ pub fn run() -> Result<()> {
     let defaults = Installer::defaults()?;
     let mut ui = Ui::default();
     nwg::Window::builder()
-        .size((800, 700))
+        .size((800, 790))
         .position((200, 100))
         .title("Railang Valhiem Manager")
         .flags(
@@ -243,13 +245,13 @@ pub fn run() -> Result<()> {
         )
         .build(&mut ui.window)?;
     nwg::Font::builder()
-        .family("Segoe UI")
-        .size(22)
+        .family("Georgia")
+        .size(24)
         .weight(600)
         .build(&mut ui.title_font)?;
     nwg::Font::builder()
         .family("Segoe UI")
-        .size(15)
+        .size(16)
         .weight(600)
         .build(&mut ui.heading_font)?;
     macro_rules! label {
@@ -272,49 +274,59 @@ pub fn run() -> Result<()> {
                 .build(&mut ui.$field)?;
         };
     }
-    label!(title, "Railang Valhiem Manager", 24, 18, 570, 36);
+    let banner_path =
+        std::env::temp_dir().join(format!("railang-banner-{}.png", std::process::id()));
+    std::fs::write(&banner_path, include_bytes!("../assets/fjord.png"))?;
+    let banner_result = nwg::Bitmap::builder()
+        .source_file(banner_path.to_str())
+        .size(Some((740, 90)))
+        .build(&mut ui.landscape_bitmap);
+    let _ = std::fs::remove_file(&banner_path);
+    banner_result?;
+    nwg::ImageFrame::builder()
+        .position((26, 16))
+        .size((740, 90))
+        .bitmap(Some(&ui.landscape_bitmap))
+        .parent(&ui.window)
+        .build(&mut ui.landscape)?;
+    label!(title, "Fimbulsaga", 26, 116, 500, 36);
     ui.title.set_font(Some(&ui.title_font));
     label!(
         version,
         concat!("Version ", env!("CARGO_PKG_VERSION")),
         666,
-        27,
+        125,
         100,
         20
     );
-    label!(
-        subtitle,
-        "Install the mods required by Fimbulsaga.",
-        26,
-        56,
-        730,
-        24
-    );
-    label!(game_label, "Valheim folder", 26, 91, 700, 22);
+    label!(subtitle, "VALHEIM MOD MANAGER", 26, 153, 730, 24);
+    label!(game_label, "GAME FOLDER", 26, 188, 700, 22);
     nwg::TextInput::builder()
         .text(&defaults.game.to_string_lossy())
-        .position((26, 115))
+        .position((26, 212))
         .size((620, 28))
         .parent(&ui.window)
         .build(&mut ui.game)?;
-    button!(browse, "Browse...", 654, 115, 112, 28);
-    label!(base_label, "Client mod ZIP (optional)", 26, 151, 700, 22);
+    button!(browse, "Browse...", 654, 212, 112, 28);
+    label!(base_label, "CLIENT MOD ZIP  ·  OPTIONAL", 26, 248, 700, 22);
     nwg::TextInput::builder()
-        .position((26, 175))
+        .position((26, 272))
         .size((620, 28))
         .parent(&ui.window)
         .build(&mut ui.base)?;
-    button!(base_browse, "Browse...", 654, 175, 112, 28);
-    label!(heading, "Mod status", 26, 219, 350, 27);
+    button!(base_browse, "Browse...", 654, 272, 112, 28);
+    label!(heading, "Your mods", 26, 316, 350, 27);
     ui.heading.set_font(Some(&ui.heading_font));
-    label!(loader, "Checking loader...", 440, 224, 326, 22);
-    label!(col_mod, "Mod", 30, 250, 235, 20);
-    label!(col_installed, "Installed", 265, 250, 165, 20);
-    label!(col_target, "Target", 430, 250, 140, 20);
-    label!(col_source, "Source", 570, 250, 185, 20);
+    label!(loader, "Checking loader...", 440, 321, 326, 22);
+    label!(col_mod, "MOD", 30, 347, 235, 20);
+    label!(col_installed, "INSTALLED", 265, 347, 165, 20);
+    label!(col_target, "TARGET", 430, 347, 140, 20);
+    label!(col_source, "SOURCE", 570, 347, 185, 20);
     nwg::ListView::builder()
-        .position((26, 270))
-        .size((740, 190))
+        .position((26, 367))
+        .size((740, 180))
+        .background_color([245, 242, 234])
+        .text_color([36, 47, 43])
         .flags(
             nwg::ListViewFlags::VISIBLE
                 | nwg::ListViewFlags::SINGLE_SELECTION
@@ -341,7 +353,7 @@ pub fn run() -> Result<()> {
         note,
         "Mod versions follow the Fimbulsaga client profile.",
         26,
-        463,
+        552,
         740,
         24
     );
@@ -349,29 +361,29 @@ pub fn run() -> Result<()> {
         selection,
         "Select a mod to install or update it individually.",
         26,
-        487,
+        576,
         740,
         20
     );
-    button!(install, "Install / update all", 26, 511, 180, 42);
+    button!(install, "Install / update all", 26, 600, 180, 42);
     button!(
         install_selected,
         "Install / update selected",
         216,
-        511,
+        600,
         200,
         42
     );
-    button!(refresh, "Check mods", 426, 511, 120, 42);
-    button!(armory, "Import Armory ZIP", 26, 564, 160, 32);
+    button!(refresh, "Check mods", 426, 600, 120, 42);
+    button!(armory, "Import Armory ZIP", 556, 600, 160, 42);
     ui.armory.set_visible(false);
-    button!(packages, "Packages folder", 196, 564, 150, 32);
-    button!(update, "Update app", 356, 564, 140, 32);
-    button!(launch_modded, "Play modded", 506, 564, 125, 32);
-    button!(launch_vanilla, "Play vanilla", 641, 564, 125, 32);
-    label!(status, "Ready.", 26, 613, 740, 38);
+    button!(packages, "Packages", 26, 657, 120, 34);
+    button!(update, "Update app", 156, 657, 120, 34);
+    button!(launch_modded, "Play modded", 486, 653, 135, 42);
+    button!(launch_vanilla, "Play vanilla", 631, 653, 135, 42);
+    label!(status, "Ready.", 26, 708, 740, 24);
     nwg::ProgressBar::builder()
-        .position((26, 653))
+        .position((26, 741))
         .size((740, 7))
         .flags(nwg::ProgressBarFlags::MARQUEE)
         .parent(&ui.window)

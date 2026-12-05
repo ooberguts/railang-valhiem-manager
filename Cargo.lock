@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "railang-valhiem-manager"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "native-windows-gui",
  "serde",
