@@ -1,0 +1,76 @@
+{
+  "base_archive": "Fimbulsaga-ClientMods.zip",
+  "base_packages": [
+    {
+      "name": "BepInExPack Valheim 5.4.2360",
+      "folder": "BepInExPack_Valheim",
+      "archive": "denikson-BepInExPack_Valheim-5.4.2360.zip",
+      "layout": "loader",
+      "url": "https://thunderstore.io/package/download/denikson/BepInExPack_Valheim/5.4.2360/",
+      "sha256": "6bca77b1016acfe0ffaebb6534c84b12ae8d12e5a96abbf59ec6e4526204fc6f"
+    },
+    {
+      "name": "Jotunn 2.30.3",
+      "folder": "Jotunn",
+      "archive": "ValheimModding-Jotunn-2.30.3.zip",
+      "url": "https://thunderstore.io/package/download/ValheimModding/Jotunn/2.30.3/",
+      "sha256": "4df17317385ac0908057fa1e3ab4465eb45b858e90f43f8edc399bcfa979922c"
+    },
+    {
+      "name": "Better Archery 2.0.5",
+      "folder": "BetterArchery",
+      "archive": "ishid4-BetterArchery-2.0.5.zip",
+      "url": "https://thunderstore.io/package/download/ishid4/BetterArchery/2.0.5/",
+      "sha256": "509f3959d40beb8b39e74c901cde4442593af2ae6ac74ae1656e5111435bccaa"
+    },
+    {
+      "name": "XPortal 1.2.26",
+      "folder": "XPortal",
+      "archive": "SpikeHimself-XPortal-1.2.26.zip",
+      "url": "https://thunderstore.io/package/download/SpikeHimself/XPortal/1.2.26/",
+      "sha256": "22f60d253dff075c1e3d4e37e1590dc351587c3fe8ca9c40aaac3f7805d5f34c"
+    },
+    {
+      "name": "ValheimRAFT 5.1.3",
+      "folder": "ValheimRAFT",
+      "archive": "zolantris-ValheimRAFT-5.1.3.zip",
+      "url": "https://thunderstore.io/package/download/zolantris/ValheimRAFT/5.1.3/",
+      "sha256": "89aba707e9401c865d47ae7e5236e2ecce3c7ffbb1ff684f329075d6f97ee17f"
+    }
+  ],
+  "mods": [
+    {
+      "name": "WackyEpicMMOSystem 1.9.66",
+      "folder": "WackyEpicMMOSystem",
+      "archive": "WackyMole-WackyEpicMMOSystem-1.9.66.zip",
+      "url": "https://thunderstore.io/package/download/WackyMole/WackyEpicMMOSystem/1.9.66/",
+      "sha256": "c9ce9bae2ea36115ea8a410ec5b5a0523a9e4b915373baf95b13d814be94b9fb"
+    },
+    {
+      "name": "JsonDotNET 13.0.4",
+      "folder": "JsonDotNET",
+      "archive": "ValheimModding-JsonDotNET-13.0.4.zip",
+      "url": "https://thunderstore.io/package/download/ValheimModding/JsonDotNET/13.0.4/",
+      "sha256": "a221c7be7163ab9739274b962fbd1f63abde65b1418839a62f02aca210868147"
+    },
+    {
+      "name": "Captain SkillTree 3.0.255",
+      "folder": "CaptainSkillTree",
+      "archive": "korCaptain-CaptainSkillTree-3.0.255.zip",
+      "url": "https://thunderstore.io/package/download/korCaptain/CaptainSkillTree/3.0.255/",
+      "sha256": "3a68c3852759643caabe0452e09f7d834ce2cd7e9cf3fbba1c65c10749649ee3"
+    },
+    {
+      "name": "Epic Loot 0.16.1",
+      "folder": "EpicLoot",
+      "archive": "RandyKnapp-EpicLoot-0.16.1.zip",
+      "url": "https://thunderstore.io/package/download/RandyKnapp/EpicLoot/0.16.1/",
+      "sha256": "dc17bbb5bc1f2d7bd36c465635307fadacba0c696f74cc26ed83d94069d70c75"
+    },
+    {
+      "name": "Fimbul Armory 1.0.0",
+      "folder": "FimbulArmory",
+      "archive": "FimbulArmory-1.0.0.zip"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+/target/
+/packages/
+/profile.local.json
+/Fimbulsaga-ClientMods.zip
+*.zip
+*.exe
