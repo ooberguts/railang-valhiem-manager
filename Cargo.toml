@@ -1,6 +1,6 @@
 [package]
 name = "railang-valhiem-manager"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "Windows mod installer for the Fimbulsaga Valheim server"
 

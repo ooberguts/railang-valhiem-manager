@@ -80,11 +80,6 @@
       "archive": "Therzie-Wizardry-1.2.3.zip",
       "url": "https://thunderstore.io/package/download/Therzie/Wizardry/1.2.3/",
       "sha256": "a8117b7bfcc2b38dff0c3bf22d1f87db25e136f413b0367571e07e671d4de39f"
-    },
-    {
-      "name": "Fimbul Armory 1.0.0",
-      "folder": "FimbulArmory",
-      "archive": "FimbulArmory-1.0.0.zip"
     }
   ]
 }

@@ -76,6 +76,12 @@ impl Ui {
         self.update_selection();
         match self.installer().and_then(|i| i.snapshot()) {
             Ok(snapshot) => {
+                self.armory.set_visible(
+                    snapshot
+                        .rows
+                        .iter()
+                        .any(|row| row.key.eq_ignore_ascii_case("FimbulArmory")),
+                );
                 self.loader.set_text(if snapshot.loader_present {
                     "BepInEx loader: present"
                 } else {
@@ -329,7 +335,7 @@ pub fn run() -> Result<()> {
     }
     label!(
         note,
-        "Fimbul Armory requires a local ZIP. Import the server-provided ZIP below.",
+        "Mod versions follow the Fimbulsaga client profile.",
         26,
         463,
         740,
@@ -354,6 +360,7 @@ pub fn run() -> Result<()> {
     );
     button!(refresh, "Check mods", 426, 511, 120, 42);
     button!(armory, "Import Armory ZIP", 26, 564, 160, 32);
+    ui.armory.set_visible(false);
     button!(packages, "Packages folder", 196, 564, 150, 32);
     button!(update, "Update app", 356, 564, 140, 32);
     label!(status, "Ready.", 26, 613, 740, 38);

@@ -510,6 +510,19 @@ impl Installer {
             }
         }
         for package in profile.mods.iter().filter(|_| selected.is_none()) {
+            let prefix = format!(
+                "bepinex\\plugins\\{}\\",
+                package.folder.to_ascii_lowercase()
+            );
+            if base.is_file()
+                && targets
+                    .iter()
+                    .any(|target| target.starts_with(&prefix) && target.ends_with(".dll"))
+            {
+                progress!("Using {} from the client ZIP", package.name);
+                available.push(&package.name);
+                continue;
+            }
             match self.package_file(package, &scratch.0, report)? {
                 Some(archive) => {
                     progress!("Preparing {}", package.name);
@@ -955,9 +968,18 @@ fn stage_archive(
             return Err(format!("ZIP contains a link: {}", entry.name()).into());
         }
         let parts = archive_components(entry.name())?;
-        let Some(relative) = destination(&parts, package) else {
+        let Some(mut relative) = destination(&parts, package) else {
             continue;
         };
+        if package.is_none()
+            && parts.len() >= 4
+            && parts[0].eq_ignore_ascii_case("BepInEx")
+            && parts[1].eq_ignore_ascii_case("plugins")
+            && parts[2].eq_ignore_ascii_case("EpicMMOSystem")
+        {
+            relative = PathBuf::from("BepInEx/plugins/WackyEpicMMOSystem");
+            relative.extend(&parts[3..]);
+        }
         let key = relative.to_string_lossy().to_ascii_lowercase();
         if !targets.insert(key.clone()) {
             return Err(format!("Multiple ZIP entries target {}", relative.display()).into());
@@ -1291,11 +1313,14 @@ mod tests {
         let profile: Profile = serde_json::from_str(EMBEDDED_PROFILE).unwrap();
         let captain = &profile.mods[2];
         let epic = &profile.mods[3];
-        let armory = profile
-            .mods
-            .iter()
-            .find(|package| package.folder == "FimbulArmory")
-            .unwrap();
+        let armory = Package {
+            name: "Fimbul Armory 1.0.0".into(),
+            folder: "FimbulArmory".into(),
+            archive: "FimbulArmory.zip".into(),
+            url: None,
+            sha256: None,
+            layout: None,
+        };
         assert_eq!(
             destination(&["CaptainSkillTree.dll"], Some(captain)).unwrap(),
             PathBuf::from("BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll")
@@ -1307,7 +1332,7 @@ mod tests {
         assert_eq!(
             destination(
                 &["ServerMod", "BepInEx", "plugins", "Armory.dll"],
-                Some(armory)
+                Some(&armory)
             )
             .unwrap(),
             PathBuf::from("BepInEx/plugins/FimbulArmory/Armory.dll")

@@ -90,8 +90,8 @@ jobs:
               throw "The fresh install is missing $file"
             }
           }
-          if (($first | Out-String) -notmatch 'Still needed: Fimbul Armory 1\.0\.0') {
-            throw 'The app did not report the missing Fimbul Armory archive'
+          if (($first | Out-String) -match 'Still needed:') {
+            throw 'The definitive profile has missing packages'
           }
           $second = & $manager install --offline --game $fixture --packages $cache
           if ($LASTEXITCODE -ne 0) { $second; exit $LASTEXITCODE }
