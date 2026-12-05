@@ -3,6 +3,7 @@
 mod gui;
 mod installer;
 mod update;
+mod versions;
 
 use std::env;
 use std::ffi::c_void;
@@ -23,6 +24,7 @@ Options
   --base PATH       Override the original client ZIP location
   --packages PATH   Override the package cache
   --profile PATH    Override the mod list JSON
+  --mod FOLDER      Install or update only this package folder
   --offline         Use local archives only
   --help            Show this help
   --version         Show the installed manager version
@@ -90,9 +92,19 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
         return Err("Choose check, install, or update. Run with --help for options.".into());
     }
     let mut installer = Installer::defaults()?;
+    let mut selected = None;
     while let Some(flag) = args.next() {
         if flag == "--offline" {
             installer.offline = true;
+            continue;
+        }
+        if flag == "--mod" && action == "install" {
+            selected = Some(
+                args.next()
+                    .ok_or("--mod needs a package folder name")?
+                    .into_string()
+                    .map_err(|_| "The package folder name must be valid UTF-8")?,
+            );
             continue;
         }
         let destination = match flag.to_str() {
@@ -109,6 +121,8 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
     }
     if action == "check" {
         installer.check()
+    } else if let Some(folder) = selected {
+        installer.install_selected_with(&folder, &mut |message| println!("{message}"))
     } else {
         installer.install()
     }

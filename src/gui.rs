@@ -19,6 +19,7 @@ enum Message {
 enum Work {
     Check,
     Install,
+    InstallSelected(String),
     Import(PathBuf),
     Update,
 }
@@ -38,8 +39,15 @@ struct Ui {
     heading: nwg::Label,
     loader: nwg::Label,
     list: nwg::ListView,
+    col_mod: nwg::Label,
+    col_installed: nwg::Label,
+    col_target: nwg::Label,
+    col_source: nwg::Label,
+    selection: nwg::Label,
+    row_keys: RefCell<Vec<String>>,
     note: nwg::Label,
     install: nwg::Button,
+    install_selected: nwg::Button,
     refresh: nwg::Button,
     packages: nwg::Button,
     armory: nwg::Button,
@@ -63,7 +71,9 @@ impl Ui {
         Ok(installer)
     }
     fn refresh_snapshot(&self) {
+        self.row_keys.borrow_mut().clear();
         self.list.clear();
+        self.update_selection();
         match self.installer().and_then(|i| i.snapshot()) {
             Ok(snapshot) => {
                 self.loader.set_text(if snapshot.loader_present {
@@ -72,11 +82,13 @@ impl Ui {
                     "BepInEx loader: missing"
                 });
                 for row in snapshot.rows {
+                    self.row_keys.borrow_mut().push(row.key);
                     self.list.insert_items_row(
                         None,
                         &[
                             row.name.as_str(),
                             row.installed.as_str(),
+                            row.target.as_str(),
                             row.source.as_str(),
                         ],
                     );
@@ -88,6 +100,18 @@ impl Ui {
                 self.status.set_text(&format!("{e}"));
             }
         }
+    }
+    fn update_selection(&self) {
+        let selected = self.list.selected_item();
+        let valid = selected
+            .and_then(|i| self.row_keys.borrow().get(i).cloned())
+            .is_some();
+        self.install_selected.set_enabled(!self.busy.get() && valid);
+        self.selection.set_text(if valid {
+            "A mod is selected."
+        } else {
+            "Select a mod to install or update it individually."
+        });
     }
     fn set_busy(&self, busy: bool) {
         self.busy.set(busy);
@@ -102,6 +126,8 @@ impl Ui {
         ] {
             button.set_enabled(!busy);
         }
+        self.list.set_enabled(!busy);
+        self.update_selection();
         self.game.set_enabled(!busy);
         self.base.set_enabled(!busy);
         self.progress.set_visible(busy);
@@ -119,6 +145,7 @@ impl Ui {
         self.status.set_text(match &work {
             Work::Check => "Checking mod status...",
             Work::Install => "Preparing installation...",
+            Work::InstallSelected(_) => "Preparing selected mod...",
             Work::Import(_) => "Validating the Armory ZIP...",
             Work::Update => "Checking for app updates...",
         });
@@ -134,9 +161,13 @@ impl Ui {
             let result = match work {
                 Work::Check => installer.check_with(&mut report).map(|_| false),
                 Work::Install => installer.install_with(&mut report).map(|_| false),
+                Work::InstallSelected(key) => installer
+                    .install_selected_with(&key, &mut report)
+                    .map(|_| false),
                 Work::Import(path) => crate::import_armory_zip(&installer, &path).map(|_| {
                     report(
-                        "Armory ZIP imported. Choose Download & install to apply it.".to_owned(),
+                        "Armory ZIP imported. Install Armory or install all to apply it."
+                            .to_owned(),
                     );
                     false
                 }),
@@ -267,13 +298,29 @@ pub fn run() -> Result<()> {
     label!(heading, "Mod status", 26, 219, 350, 27);
     ui.heading.set_font(Some(&ui.heading_font));
     label!(loader, "Checking loader...", 440, 224, 326, 22);
+    label!(col_mod, "Mod", 30, 250, 235, 20);
+    label!(col_installed, "Installed", 265, 250, 165, 20);
+    label!(col_target, "Target", 430, 250, 140, 20);
+    label!(col_source, "Source", 570, 250, 185, 20);
     nwg::ListView::builder()
-        .position((26, 250))
-        .size((740, 220))
+        .position((26, 270))
+        .size((740, 190))
+        .flags(
+            nwg::ListViewFlags::VISIBLE
+                | nwg::ListViewFlags::SINGLE_SELECTION
+                | nwg::ListViewFlags::TAB_STOP
+                | nwg::ListViewFlags::ALWAYS_SHOW_SELECTION,
+        )
+        .ex_flags(nwg::ListViewExFlags::FULL_ROW_SELECT)
         .list_style(nwg::ListViewStyle::Detailed)
         .parent(&ui.window)
         .build(&mut ui.list)?;
-    for (name, width) in [("Package", 250), ("Installed status", 255), ("Source", 210)] {
+    for (name, width) in [
+        ("Mod", 235),
+        ("Installed", 165),
+        ("Target", 140),
+        ("Source", 175),
+    ] {
         ui.list.insert_column(nwg::InsertListViewColumn {
             text: Some(name.into()),
             width: Some(width),
@@ -284,15 +331,31 @@ pub fn run() -> Result<()> {
         note,
         "Fimbul Armory requires a local ZIP. Import the server-provided ZIP below.",
         26,
-        479,
+        463,
         740,
         24
     );
-    button!(install, "Download && install", 26, 510, 190, 42);
-    button!(refresh, "Check mods", 226, 510, 140, 42);
-    button!(armory, "Import Armory ZIP", 376, 510, 160, 42);
-    button!(packages, "Packages folder", 546, 510, 150, 42);
-    button!(update, "Update app", 26, 564, 140, 32);
+    label!(
+        selection,
+        "Select a mod to install or update it individually.",
+        26,
+        487,
+        740,
+        20
+    );
+    button!(install, "Install / update all", 26, 511, 180, 42);
+    button!(
+        install_selected,
+        "Install / update selected",
+        216,
+        511,
+        200,
+        42
+    );
+    button!(refresh, "Check mods", 426, 511, 120, 42);
+    button!(armory, "Import Armory ZIP", 26, 564, 160, 32);
+    button!(packages, "Packages folder", 196, 564, 150, 32);
+    button!(update, "Update app", 356, 564, 140, 32);
     label!(status, "Ready.", 26, 613, 740, 38);
     nwg::ProgressBar::builder()
         .position((26, 653))
@@ -333,6 +396,16 @@ pub fn run() -> Result<()> {
                 }
             }
             E::OnNotice if handle == event_ui.notice => event_ui.receive(),
+            E::OnListViewItemChanged if handle == event_ui.list => event_ui.update_selection(),
+            E::OnButtonClick if handle == event_ui.install_selected => {
+                let key = event_ui
+                    .list
+                    .selected_item()
+                    .and_then(|i| event_ui.row_keys.borrow().get(i).cloned());
+                if let Some(key) = key {
+                    event_ui.start(Work::InstallSelected(key));
+                }
+            }
             E::OnButtonClick if handle == event_ui.install => event_ui.start(Work::Install),
             E::OnButtonClick if handle == event_ui.refresh => event_ui.start(Work::Check),
             E::OnButtonClick if handle == event_ui.update => event_ui.start(Work::Update),

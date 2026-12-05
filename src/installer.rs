@@ -34,8 +34,10 @@ pub struct Snapshot {
 }
 
 pub struct PackageRow {
+    pub key: String,
     pub name: String,
     pub installed: String,
+    pub target: String,
     pub source: String,
 }
 
@@ -190,6 +192,10 @@ impl Installer {
             .ok_or("This mod profile has no Fimbul Armory entry")?;
         let mut archive = ZipArchive::new(File::open(source)?)?;
         let mut contains_plugin = false;
+        let mut full_pack = false;
+        let mut standalone_size = 0u64;
+        let mut armory_entries = Vec::new();
+        let mut plugin_folders = HashSet::new();
         for index in 0..archive.len() {
             let entry = archive.by_index(index)?;
             if entry.name().ends_with(['/', '\\']) {
@@ -199,6 +205,36 @@ impl Installer {
                 return Err("The Armory ZIP contains a symbolic link".into());
             }
             let pieces = archive_components(entry.name())?;
+            standalone_size = standalone_size
+                .checked_add(entry.size())
+                .ok_or("ZIP size overflow")?;
+            if let Some(index) = pieces
+                .iter()
+                .position(|part| part.eq_ignore_ascii_case("BepInEx"))
+            {
+                if pieces
+                    .get(index + 1)
+                    .is_some_and(|part| part.eq_ignore_ascii_case("core"))
+                {
+                    full_pack = true;
+                }
+                if pieces
+                    .get(index + 1)
+                    .is_some_and(|part| part.eq_ignore_ascii_case("plugins"))
+                    && pieces.len() > index + 3
+                {
+                    plugin_folders.insert(pieces[index + 2].to_ascii_lowercase());
+                }
+            }
+            if pieces
+                .last()
+                .is_some_and(|part| part.eq_ignore_ascii_case("winhttp.dll"))
+            {
+                full_pack = true;
+            }
+            if let Some(path) = armory_subtree(&pieces, &armory.folder) {
+                armory_entries.push((index, path));
+            }
             contains_plugin |= destination(&pieces, Some(armory)).is_some_and(|path| {
                 path.starts_with("BepInEx/plugins")
                     && path
@@ -206,14 +242,64 @@ impl Installer {
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
             });
         }
-        if !contains_plugin {
+        full_pack |= plugin_folders.len() > 1 || !armory_entries.is_empty();
+        if full_pack && armory_entries.is_empty() {
+            return Err("This client ZIP does not contain BepInEx/plugins/FimbulArmory. Ask the server owner for the newer full client ZIP or a standalone FimbulArmory ZIP.".into());
+        }
+        if !full_pack && !contains_plugin {
             return Err("The Armory ZIP has no BepInEx plugin DLL".into());
         }
-        verify_hash(source, armory)?;
+        if !full_pack
+            && (standalone_size > MAX_ARCHIVE_BYTES
+                || fs::metadata(source)?.len() > MAX_ARCHIVE_BYTES)
+        {
+            return Err("Armory ZIP size limit exceeded".into());
+        }
+        if full_pack && armory.sha256.is_some() {
+            return Err("This profile requires a pinned Armory archive. Import the exact standalone Armory ZIP instead of a full client ZIP.".into());
+        }
+        if !full_pack {
+            verify_hash(source, armory)?;
+        }
         fs::create_dir_all(&self.packages)?;
         let target = self.packages.join(&armory.archive);
+        let scratch = Scratch::new(&self.packages, "armory-import")?;
+        let prepared = scratch.0.join("armory.zip");
+        if full_pack {
+            let output = File::create(&prepared)?;
+            let mut writer = zip::ZipWriter::new(output);
+            let mut total = 0u64;
+            let mut seen = HashSet::new();
+            let mut has_armory_dll = false;
+            for (index, path) in armory_entries {
+                if !seen.insert(path.to_ascii_lowercase()) {
+                    return Err(format!("Duplicate Armory path in client ZIP: {path}").into());
+                }
+                let mut entry = archive.by_index(index)?;
+                total = total.checked_add(entry.size()).ok_or("ZIP size overflow")?;
+                if total > MAX_ARCHIVE_BYTES {
+                    return Err("Armory ZIP expanded size limit exceeded".into());
+                }
+                has_armory_dll |= path.to_ascii_lowercase().ends_with(".dll");
+                writer.start_file(path, zip::write::SimpleFileOptions::default())?;
+                let expected = entry.size();
+                if io::copy(&mut io::Read::take(&mut entry, expected + 1), &mut writer)? != expected
+                {
+                    return Err("Invalid unpacked size in Armory ZIP".into());
+                }
+            }
+            if !has_armory_dll {
+                return Err("The client ZIP's FimbulArmory folder has no plugin DLL".into());
+            }
+            writer.finish()?.sync_all()?;
+        } else {
+            let mut input = File::open(source)?;
+            let mut output = File::create(&prepared)?;
+            io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+        }
         if metadata_without_reparse(&target)?.is_some() {
-            if sha256(source)? == sha256(&target)? {
+            if sha256(&prepared)? == sha256(&target)? {
                 return Ok(());
             }
             return Err(format!(
@@ -222,17 +308,8 @@ impl Installer {
             )
             .into());
         }
-        let mut input = File::open(source)?;
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)?;
-        let result = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
-        drop(output);
-        if let Err(error) = result {
-            let _ = fs::remove_file(&target);
-            return Err(error.into());
-        }
+        // Publishing a hard link is atomic and fails if another import created the target.
+        fs::hard_link(&prepared, &target)?;
         Ok(())
     }
 
@@ -258,13 +335,8 @@ impl Installer {
             } else {
                 game.join("BepInEx/plugins").join(&package.folder).is_dir()
             };
-            let loaded = log.as_ref().is_some_and(|log| {
-                log.lines()
-                    .any(|line| line.contains(&format!("Loading [{}]", package.name)))
-            });
-            let source = if is_base && base_found {
-                "included in base ZIP"
-            } else if self.packages.join(&package.archive).is_file() {
+            let (name, target) = package_name_version(&package.name);
+            let source = if self.packages.join(&package.archive).is_file() {
                 "ZIP cached"
             } else if package.url.is_some() && !self.offline {
                 "download available"
@@ -273,17 +345,26 @@ impl Installer {
             } else {
                 "local ZIP required"
             };
-            let game_state = if loaded {
-                "seen in last BepInEx log"
-            } else if installed {
-                "plugin folder present"
-            } else {
-                "no managed plugin folder"
-            };
+            let game_state =
+                crate::versions::installed_version(&game, &package.folder, name, log.as_deref())
+                    .unwrap_or_else(|| {
+                        if installed {
+                            "Installed (version unknown)"
+                        } else {
+                            "Not installed"
+                        }
+                        .into()
+                    });
             rows.push(PackageRow {
-                name: package.name.clone(),
-                installed: game_state.into(),
-                source: source.into(),
+                key: package.folder.clone(),
+                name: name.into(),
+                installed: game_state,
+                target: target.into(),
+                source: if is_base && base_found {
+                    format!("{source}; base ZIP available for install all")
+                } else {
+                    source.into()
+                },
             });
         }
         Ok(Snapshot {
@@ -312,7 +393,10 @@ impl Installer {
             }
         ));
         for row in snapshot.rows {
-            report(format!("{}: {}; {}", row.name, row.installed, row.source));
+            report(format!(
+                "{}: installed {}; target {}; {}",
+                row.name, row.installed, row.target, row.source
+            ));
         }
         report(format!("Package folder: {}", self.packages.display()));
         Ok(())
@@ -323,16 +407,40 @@ impl Installer {
     }
 
     pub fn install_with(&self, report: &mut dyn FnMut(String)) -> Result<()> {
+        self.install_internal(None, report)
+    }
+
+    pub fn install_selected_with(
+        &self,
+        folder: &str,
+        report: &mut dyn FnMut(String),
+    ) -> Result<()> {
+        self.install_internal(Some(folder), report)
+    }
+
+    fn install_internal(
+        &self,
+        selection: Option<&str>,
+        report: &mut dyn FnMut(String),
+    ) -> Result<()> {
         macro_rules! progress { ($($args:tt)*) => { report(format!($($args)*)) }; }
         let game = self.game_directory()?;
         let profile = self.read_profile()?;
+        let selected = match selection {
+            Some(folder) => Some(
+                find_package(&profile, folder)
+                    .ok_or_else(|| format!("Unknown package: {folder}"))?,
+            ),
+            None => None,
+        };
         let base = self.base_archive(&profile);
-        if !base.is_file()
+        if selected.is_none()
+            && !base.is_file()
             && (!self.base.as_os_str().is_empty()
                 || profile.base_packages.is_empty() && !loader_present(&game))
         {
             return Err(format!(
-                "Base ZIP required at {}. Use --base or menu option 4.",
+                "Base ZIP required at {}. Choose a base ZIP or use --base.",
                 base.display()
             )
             .into());
@@ -345,7 +453,27 @@ impl Installer {
         let mut targets = HashSet::new();
         let mut missing = Vec::new();
         let mut available = Vec::new();
-        if base.is_file() {
+        if let Some(package) = selected {
+            let archive = self
+                .package_file(package, &scratch.0, report)?
+                .ok_or_else(|| {
+                    format!(
+                        "{} requires its individual ZIP at {}",
+                        package.name,
+                        self.packages.join(&package.archive).display()
+                    )
+                })?;
+            progress!("Preparing {}", package.name);
+            stage_archive(
+                &archive,
+                &scratch.0,
+                &game,
+                Some(package),
+                &mut files,
+                &mut targets,
+            )?;
+            available.push(&package.name);
+        } else if base.is_file() {
             progress!("Reading base ZIP: {}", base.display());
             stage_archive(&base, &scratch.0, &game, None, &mut files, &mut targets)?;
         } else {
@@ -353,6 +481,7 @@ impl Installer {
                 match self.package_file(package, &scratch.0, report)? {
                     Some(archive) => {
                         progress!("Preparing base {}", package.name);
+                        let before = targets.clone();
                         stage_archive(
                             &archive,
                             &scratch.0,
@@ -361,6 +490,16 @@ impl Installer {
                             &mut files,
                             &mut targets,
                         )?;
+                        if package.sha256.is_some() {
+                            let package_targets = targets.difference(&before).cloned().collect();
+                            stage_receipt(
+                                &game,
+                                &scratch.0,
+                                package,
+                                &package_targets,
+                                &mut files,
+                            )?;
+                        }
                         available.push(&package.name);
                     }
                     None if package_installed(&game, package) => {
@@ -370,10 +509,11 @@ impl Installer {
                 }
             }
         }
-        for package in &profile.mods {
+        for package in profile.mods.iter().filter(|_| selected.is_none()) {
             match self.package_file(package, &scratch.0, report)? {
                 Some(archive) => {
                     progress!("Preparing {}", package.name);
+                    let before = targets.clone();
                     stage_archive(
                         &archive,
                         &scratch.0,
@@ -382,9 +522,18 @@ impl Installer {
                         &mut files,
                         &mut targets,
                     )?;
+                    if package.sha256.is_some() {
+                        let package_targets = targets.difference(&before).cloned().collect();
+                        stage_receipt(&game, &scratch.0, package, &package_targets, &mut files)?;
+                    }
                     available.push(&package.name);
                 }
                 None => missing.push(package),
+            }
+        }
+        if let Some(package) = selected {
+            if package.sha256.is_some() {
+                stage_receipt(&game, &scratch.0, package, &targets, &mut files)?;
             }
         }
         let changed: Vec<_> = files.into_values().collect();
@@ -421,7 +570,11 @@ impl Installer {
                 self.packages.join(&package.archive).display()
             );
         }
-        if missing.is_empty() {
+        if selected.is_some() {
+            progress!(
+                "Selected package processed. Check the other packages before joining the server."
+            );
+        } else if missing.is_empty() {
             progress!("Launch Valheim from Steam and try joining the server.");
         } else {
             progress!(
@@ -478,6 +631,104 @@ impl Installer {
         fs::rename(&download, &archive)?;
         Ok(Some(archive))
     }
+}
+
+fn armory_subtree(parts: &[&str], folder: &str) -> Option<String> {
+    let index = parts
+        .iter()
+        .position(|part| part.eq_ignore_ascii_case("BepInEx"))?;
+    if parts.get(index + 1)?.eq_ignore_ascii_case("plugins")
+        && parts.get(index + 2)?.eq_ignore_ascii_case(folder)
+        && parts.len() > index + 3
+    {
+        Some(parts[index + 3..].join("/"))
+    } else {
+        None
+    }
+}
+
+fn find_package<'a>(profile: &'a Profile, folder: &str) -> Option<&'a Package> {
+    profile
+        .base_packages
+        .iter()
+        .chain(&profile.mods)
+        .find(|package| package.folder.eq_ignore_ascii_case(folder))
+}
+
+fn stage_receipt(
+    game: &Path,
+    stage: &Path,
+    package: &Package,
+    targets: &HashSet<String>,
+    files: &mut BTreeMap<String, PlannedFile>,
+) -> Result<()> {
+    let (_, version) = package_name_version(&package.name);
+    if version == "Unknown" {
+        return Ok(());
+    }
+    let relative = if package.layout.as_deref() == Some("loader") {
+        PathBuf::from("BepInEx/core/.railang-receipt.json")
+    } else {
+        PathBuf::from("BepInEx/plugins")
+            .join(&package.folder)
+            .join(".railang-receipt.json")
+    };
+    let key = relative.to_string_lossy().to_ascii_lowercase();
+    if targets.contains(&key) {
+        return Err("Archive contains the reserved installation receipt".into());
+    }
+    let mut dlls: Vec<_> = targets
+        .iter()
+        .filter(|path| path.ends_with(".dll"))
+        .collect();
+    dlls.sort();
+    let mut receipt_files = Vec::new();
+    for path in dlls {
+        let actual = match files.get(path) {
+            Some(file) => file.staged.clone(),
+            None => checked_target(game, Path::new(path))?,
+        };
+        receipt_files.push(serde_json::json!({ "path": path, "sha256": sha256(&actual)? }));
+    }
+    if receipt_files.is_empty() {
+        return Err("Package has no DLLs to record".into());
+    }
+    let target = checked_target(game, &relative)?;
+    let existing = metadata_without_reparse(&target)?;
+    if existing.as_ref().is_some_and(|info| !info.is_file()) {
+        return Err(format!("Expected a file at {}", target.display()).into());
+    }
+    let staged = stage.join(format!("file-{}", files.len()));
+    fs::write(
+        &staged,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "version": version, "files": receipt_files
+        }))?,
+    )?;
+    if existing.is_some() && sha256(&staged)? == sha256(&target)? {
+        return Ok(());
+    }
+    files.insert(
+        key,
+        PlannedFile {
+            relative,
+            staged,
+            existed: existing.is_some(),
+        },
+    );
+    Ok(())
+}
+
+fn package_name_version(name: &str) -> (&str, &str) {
+    if let Some((display, version)) = name.rsplit_once(' ') {
+        if !display.is_empty()
+            && version.contains('.')
+            && version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return (display, version);
+        }
+    }
+    (name, "Unknown")
 }
 
 fn default_game() -> PathBuf {
@@ -955,6 +1206,63 @@ fn verify_hash(archive: &Path, package: &Package) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_pack_armory_selection_preserves_only_its_subtree() {
+        assert_eq!(
+            armory_subtree(
+                &["BepInEx", "plugins", "FimbulArmory", "assets", "icon.png"],
+                "FimbulArmory"
+            ),
+            Some("assets/icon.png".into())
+        );
+        assert_eq!(
+            armory_subtree(
+                &[
+                    "Wrapper",
+                    "BepInEx",
+                    "plugins",
+                    "fimbularmory",
+                    "Armory.dll"
+                ],
+                "FimbulArmory"
+            ),
+            Some("Armory.dll".into())
+        );
+        assert_eq!(
+            armory_subtree(
+                &["BepInEx", "plugins", "Jotunn", "Jotunn.dll"],
+                "FimbulArmory"
+            ),
+            None
+        );
+        assert_eq!(
+            armory_subtree(
+                &["BepInEx", "core", "FimbulArmory", "Armory.dll"],
+                "FimbulArmory"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn selects_only_the_requested_package_and_splits_versions() {
+        let profile: Profile = serde_json::from_str(EMBEDDED_PROFILE).unwrap();
+        assert_eq!(find_package(&profile, "jotunn").unwrap().folder, "Jotunn");
+        assert_eq!(
+            find_package(&profile, "EpicLoot").unwrap().folder,
+            "EpicLoot"
+        );
+        assert!(find_package(&profile, "../Jotunn").is_none());
+        assert_eq!(
+            package_name_version("Captain SkillTree 3.0.255"),
+            ("Captain SkillTree", "3.0.255")
+        );
+        assert_eq!(
+            package_name_version("Custom Mod"),
+            ("Custom Mod", "Unknown")
+        );
+    }
 
     #[test]
     fn blocks_escaping_paths_and_windows_device_names() {

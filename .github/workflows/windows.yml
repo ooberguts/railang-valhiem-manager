@@ -99,6 +99,20 @@ jobs:
           if (($second | Out-String) -notmatch 'The available files are already in place\.') {
             throw 'The repeated offline install was expected to leave package files in place'
           }
+          $warfare = Join-Path $fixture 'BepInEx/plugins/Warfare/Warfare.dll'
+          $wizardry = Join-Path $fixture 'BepInEx/plugins/Wizardry/Wizardry.dll'
+          Remove-Item -LiteralPath $warfare, $wizardry
+          $one = & $manager install --mod Warfare --offline --game $fixture --packages $cache
+          if ($LASTEXITCODE -ne 0) { $one; exit $LASTEXITCODE }
+          $one
+          if (!(Test-Path -LiteralPath $warfare) -or (Test-Path -LiteralPath $wizardry)) {
+            throw 'A selected install must restore Warfare and leave Wizardry alone'
+          }
+          $status = & $manager check --game $fixture --packages $cache
+          if ($LASTEXITCODE -ne 0) { $status; exit $LASTEXITCODE }
+          if (($status | Out-String) -notmatch 'Warfare: installed 1\.9\.6 \(verified package\); target 1\.9\.6') {
+            throw 'The installed Warfare version was not reported'
+          }
       - name: Upload executable
         uses: actions/upload-artifact@v6
         with:
