@@ -237,7 +237,7 @@ pub fn run() -> Result<()> {
     let defaults = Installer::defaults()?;
     let mut ui = Ui::default();
     nwg::Window::builder()
-        .size((800, 790))
+        .size((800, 730))
         .position((200, 100))
         .title("Railang Valhiem Manager")
         .flags(
@@ -279,52 +279,52 @@ pub fn run() -> Result<()> {
     std::fs::write(&banner_path, include_bytes!("../assets/fjord.png"))?;
     let banner_result = nwg::Bitmap::builder()
         .source_file(banner_path.to_str())
-        .size(Some((740, 90)))
+        .size(Some((306, 102)))
         .build(&mut ui.landscape_bitmap);
     let _ = std::fs::remove_file(&banner_path);
     banner_result?;
     nwg::ImageFrame::builder()
-        .position((26, 16))
-        .size((740, 90))
+        .position((460, 16))
+        .size((306, 102))
         .bitmap(Some(&ui.landscape_bitmap))
         .parent(&ui.window)
         .build(&mut ui.landscape)?;
-    label!(title, "Fimbulsaga", 26, 116, 500, 36);
+    label!(title, "Fimbulsaga", 26, 30, 400, 36);
     ui.title.set_font(Some(&ui.title_font));
     label!(
         version,
         concat!("Version ", env!("CARGO_PKG_VERSION")),
-        666,
-        125,
-        100,
+        26,
+        94,
+        190,
         20
     );
-    label!(subtitle, "VALHEIM MOD MANAGER", 26, 153, 730, 24);
-    label!(game_label, "GAME FOLDER", 26, 188, 700, 22);
+    label!(subtitle, "VALHEIM MOD MANAGER", 26, 68, 400, 24);
+    label!(game_label, "GAME FOLDER", 26, 142, 700, 22);
     nwg::TextInput::builder()
         .text(&defaults.game.to_string_lossy())
-        .position((26, 212))
+        .position((26, 166))
         .size((620, 28))
         .parent(&ui.window)
         .build(&mut ui.game)?;
-    button!(browse, "Browse...", 654, 212, 112, 28);
-    label!(base_label, "CLIENT MOD ZIP  ·  OPTIONAL", 26, 248, 700, 22);
+    button!(browse, "Browse...", 654, 166, 112, 28);
+    label!(base_label, "CLIENT MOD ZIP  ·  OPTIONAL", 26, 202, 700, 22);
     nwg::TextInput::builder()
-        .position((26, 272))
+        .position((26, 226))
         .size((620, 28))
         .parent(&ui.window)
         .build(&mut ui.base)?;
-    button!(base_browse, "Browse...", 654, 272, 112, 28);
-    label!(heading, "Your mods", 26, 316, 350, 27);
+    button!(base_browse, "Browse...", 654, 226, 112, 28);
+    label!(heading, "Your mods", 26, 267, 350, 27);
     ui.heading.set_font(Some(&ui.heading_font));
-    label!(loader, "Checking loader...", 440, 321, 326, 22);
-    label!(col_mod, "MOD", 30, 347, 235, 20);
-    label!(col_installed, "INSTALLED", 265, 347, 165, 20);
-    label!(col_target, "TARGET", 430, 347, 140, 20);
-    label!(col_source, "SOURCE", 570, 347, 185, 20);
+    label!(loader, "Checking loader...", 440, 272, 326, 22);
+    label!(col_mod, "MOD", 30, 296, 235, 20);
+    label!(col_installed, "INSTALLED", 265, 296, 165, 20);
+    label!(col_target, "TARGET", 430, 296, 140, 20);
+    label!(col_source, "SOURCE", 570, 296, 185, 20);
     nwg::ListView::builder()
-        .position((26, 367))
-        .size((740, 180))
+        .position((26, 316))
+        .size((740, 200))
         .background_color([245, 242, 234])
         .text_color([36, 47, 43])
         .flags(
@@ -353,7 +353,7 @@ pub fn run() -> Result<()> {
         note,
         "Mod versions follow the Fimbulsaga client profile.",
         26,
-        552,
+        520,
         740,
         24
     );
@@ -361,29 +361,29 @@ pub fn run() -> Result<()> {
         selection,
         "Select a mod to install or update it individually.",
         26,
-        576,
+        543,
         740,
         20
     );
-    button!(install, "Install / update all", 26, 600, 180, 42);
+    button!(install, "Install / update all", 26, 567, 180, 42);
     button!(
         install_selected,
         "Install / update selected",
         216,
-        600,
+        567,
         200,
         42
     );
-    button!(refresh, "Check mods", 426, 600, 120, 42);
-    button!(armory, "Import Armory ZIP", 556, 600, 160, 42);
+    button!(refresh, "Check mods", 426, 567, 120, 42);
+    button!(armory, "Import Armory ZIP", 556, 567, 160, 42);
     ui.armory.set_visible(false);
-    button!(packages, "Packages", 26, 657, 120, 34);
-    button!(update, "Update app", 156, 657, 120, 34);
-    button!(launch_modded, "Play modded", 486, 653, 135, 42);
-    button!(launch_vanilla, "Play vanilla", 631, 653, 135, 42);
-    label!(status, "Ready.", 26, 708, 740, 24);
+    button!(packages, "Packages", 26, 622, 120, 34);
+    button!(update, "Update app", 156, 622, 120, 34);
+    button!(launch_modded, "Play modded", 486, 618, 135, 42);
+    button!(launch_vanilla, "Play vanilla", 631, 618, 135, 42);
+    label!(status, "Ready.", 26, 668, 740, 24);
     nwg::ProgressBar::builder()
-        .position((26, 741))
+        .position((26, 698))
         .size((740, 7))
         .flags(nwg::ProgressBarFlags::MARQUEE)
         .parent(&ui.window)
