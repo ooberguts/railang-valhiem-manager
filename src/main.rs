@@ -132,6 +132,31 @@ fn curl() -> Command {
     windows_tool("curl.exe")
 }
 
+fn launch_valheim(modded: bool) -> Result<()> {
+    let output = windows_tool("reg.exe")
+        .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
+        .output()?;
+    let registry = String::from_utf8_lossy(&output.stdout);
+    let steam = registry
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once("REG_SZ")?;
+            (name.trim() == "SteamPath").then(|| PathBuf::from(value.trim()).join("steam.exe"))
+        })
+        .or_else(|| {
+            env::var_os("ProgramFiles(x86)").map(|path| PathBuf::from(path).join("Steam/steam.exe"))
+        })
+        .ok_or("Steam could not be located. Start Steam and try again.")?;
+    if !steam.is_file() {
+        return Err("Steam could not be located. Start Steam and try again.".into());
+    }
+    let mut command = Command::new(steam);
+    command.args(["-applaunch", "892970", "--doorstop-enabled"]);
+    command.arg(if modded { "true" } else { "false" });
+    command.spawn()?;
+    Ok(())
+}
+
 fn import_armory_zip(installer: &Installer, path: &Path) -> Result<()> {
     installer.import_armory_zip(path)
 }

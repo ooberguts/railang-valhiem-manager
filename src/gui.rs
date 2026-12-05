@@ -52,6 +52,8 @@ struct Ui {
     packages: nwg::Button,
     armory: nwg::Button,
     update: nwg::Button,
+    launch_modded: nwg::Button,
+    launch_vanilla: nwg::Button,
     status: nwg::Label,
     progress: nwg::ProgressBar,
     notice: nwg::Notice,
@@ -127,6 +129,8 @@ impl Ui {
             &self.packages,
             &self.armory,
             &self.update,
+            &self.launch_modded,
+            &self.launch_vanilla,
             &self.browse,
             &self.base_browse,
         ] {
@@ -363,6 +367,8 @@ pub fn run() -> Result<()> {
     ui.armory.set_visible(false);
     button!(packages, "Packages folder", 196, 564, 150, 32);
     button!(update, "Update app", 356, 564, 140, 32);
+    button!(launch_modded, "Play modded", 506, 564, 125, 32);
+    button!(launch_vanilla, "Play vanilla", 641, 564, 125, 32);
     label!(status, "Ready.", 26, 613, 740, 38);
     nwg::ProgressBar::builder()
         .position((26, 653))
@@ -416,6 +422,25 @@ pub fn run() -> Result<()> {
             E::OnButtonClick if handle == event_ui.install => event_ui.start(Work::Install),
             E::OnButtonClick if handle == event_ui.refresh => event_ui.start(Work::Check),
             E::OnButtonClick if handle == event_ui.update => event_ui.start(Work::Update),
+            E::OnButtonClick
+                if handle == event_ui.launch_modded || handle == event_ui.launch_vanilla =>
+            {
+                let modded = handle == event_ui.launch_modded;
+                match crate::launch_valheim(modded) {
+                    Ok(()) => event_ui.status.set_text(if modded {
+                        "Steam is starting Valheim with mods."
+                    } else {
+                        "Steam is starting vanilla Valheim."
+                    }),
+                    Err(error) => {
+                        nwg::modal_error_message(
+                            &event_ui.window,
+                            "Could not start Valheim",
+                            &error.to_string(),
+                        );
+                    }
+                }
+            }
             E::OnButtonClick if handle == event_ui.packages => {
                 if let Err(e) = event_ui.installer().and_then(|i| i.open_packages()) {
                     nwg::modal_error_message(&event_ui.window, "Packages folder", &e.to_string());

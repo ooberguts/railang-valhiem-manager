@@ -12,6 +12,8 @@ The default profile downloads **Captain SkillTree 3.0.255**, WackyEpicMMOSystem 
 
 The **Packages folder** button opens the cache and backups. Keep the folder writable. For app updates, choose **Update app**. The updater checks the release executable against the SHA-256 published by GitHub before it replaces and reopens the app.
 
+Use **Play modded** or **Play vanilla** to start Valheim through Steam. Each button selects the loader mode for that launch. Steam starts the Valheim installation registered to your Steam account.
+
 ## Configuration and command line
 
 The embedded `profile.json` is the default. To customize it, copy that file beside the executable as `profile.local.json` and edit the complete JSON profile. A downloadable mod needs an HTTPS URL and a SHA-256 hash; omit its URL for a manually supplied archive. Local profiles and package files should not be committed.
