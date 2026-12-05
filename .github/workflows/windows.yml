@@ -35,6 +35,27 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --release --locked
+      - name: Verify the Windows interface opens
+        shell: pwsh
+        run: |
+          $manager = (Resolve-Path 'target/release/railang-valhiem-manager.exe').Path
+          $gui = Start-Process -FilePath $manager -PassThru
+          try {
+            $null = $gui.WaitForInputIdle(15000)
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              $gui.Refresh()
+              if ($gui.MainWindowTitle -eq 'Railang Valhiem Manager') { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($gui.MainWindowTitle -ne 'Railang Valhiem Manager') {
+              throw 'The manager did not open its main window'
+            }
+            if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(5000) -or $gui.ExitCode -ne 0) {
+              throw 'The manager did not close normally'
+            }
+          } finally {
+            if (!$gui.HasExited) { $gui.Kill() }
+          }
       - name: Verify fresh installation from public packages
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: pwsh

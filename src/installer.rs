@@ -18,12 +18,25 @@ const EMBEDDED_PROFILE: &str = include_str!("../profile.json");
 const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 const REPARSE_POINT: u32 = 0x400;
 
+#[derive(Clone)]
 pub struct Installer {
     pub game: PathBuf,
     pub base: PathBuf,
     pub packages: PathBuf,
     pub profile: PathBuf,
     pub offline: bool,
+}
+
+pub struct Snapshot {
+    pub base: String,
+    pub loader_present: bool,
+    pub rows: Vec<PackageRow>,
+}
+
+pub struct PackageRow {
+    pub name: String,
+    pub installed: String,
+    pub source: String,
 }
 
 #[derive(Deserialize)]
@@ -168,48 +181,95 @@ impl Installer {
         Ok(())
     }
 
+    pub fn import_armory_zip(&self, source: &Path) -> Result<()> {
+        let profile = self.read_profile()?;
+        let armory = profile
+            .mods
+            .iter()
+            .find(|package| package.folder.eq_ignore_ascii_case("FimbulArmory"))
+            .ok_or("This mod profile has no Fimbul Armory entry")?;
+        let mut archive = ZipArchive::new(File::open(source)?)?;
+        let mut contains_plugin = false;
+        for index in 0..archive.len() {
+            let entry = archive.by_index(index)?;
+            if entry.name().ends_with(['/', '\\']) {
+                continue;
+            }
+            if entry.is_symlink() {
+                return Err("The Armory ZIP contains a symbolic link".into());
+            }
+            let pieces = archive_components(entry.name())?;
+            contains_plugin |= destination(&pieces, Some(armory)).is_some_and(|path| {
+                path.starts_with("BepInEx/plugins")
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+            });
+        }
+        if !contains_plugin {
+            return Err("The Armory ZIP has no BepInEx plugin DLL".into());
+        }
+        verify_hash(source, armory)?;
+        fs::create_dir_all(&self.packages)?;
+        let target = self.packages.join(&armory.archive);
+        if metadata_without_reparse(&target)?.is_some() {
+            if sha256(source)? == sha256(&target)? {
+                return Ok(());
+            }
+            return Err(format!(
+                "A different package is already cached as {}. Move it out of Packages before importing this ZIP.",
+                armory.archive
+            )
+            .into());
+        }
+        let mut input = File::open(source)?;
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)?;
+        let result = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+        drop(output);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&target);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     pub fn check(&self) -> Result<()> {
+        self.check_with(&mut |message| println!("{message}"))
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot> {
         let game = self.game_directory()?;
         let profile = self.read_profile()?;
         let base = self.base_archive(&profile);
-        println!("Base ZIP: {}", base.display());
-        println!(
-            "BepInEx files: {}",
-            if loader_present(&game) {
-                "present"
-            } else {
-                "missing"
-            }
-        );
-        if !base.is_file() {
-            for package in &profile.base_packages {
-                let installed = package_installed(&game, package);
-                let source = if self.packages.join(&package.archive).is_file() {
-                    "ZIP cached"
-                } else if package.url.is_some() && !self.offline {
-                    "download available"
-                } else {
-                    "ZIP unavailable"
-                };
-                println!(
-                    "Base {}: {}; {source}",
-                    package.name,
-                    if installed { "installed" } else { "missing" }
-                );
-            }
-        }
+        let base_found = base.is_file();
         let log = fs::read_to_string(game.join("BepInEx/LogOutput.log")).ok();
-        for package in &profile.mods {
-            let zip = self.packages.join(&package.archive);
-            let installed = game.join("BepInEx/plugins").join(&package.folder).is_dir();
+        let mut rows = Vec::new();
+        for (package, is_base) in profile
+            .base_packages
+            .iter()
+            .map(|p| (p, true))
+            .chain(profile.mods.iter().map(|p| (p, false)))
+        {
+            let installed = if is_base {
+                package_installed(&game, package)
+            } else {
+                game.join("BepInEx/plugins").join(&package.folder).is_dir()
+            };
             let loaded = log.as_ref().is_some_and(|log| {
                 log.lines()
                     .any(|line| line.contains(&format!("Loading [{}]", package.name)))
             });
-            let source = if zip.is_file() {
+            let source = if is_base && base_found {
+                "included in base ZIP"
+            } else if self.packages.join(&package.archive).is_file() {
                 "ZIP cached"
-            } else if package.url.is_some() {
+            } else if package.url.is_some() && !self.offline {
                 "download available"
+            } else if package.url.is_some() {
+                "offline; ZIP unavailable"
             } else {
                 "local ZIP required"
             };
@@ -220,13 +280,50 @@ impl Installer {
             } else {
                 "no managed plugin folder"
             };
-            println!("{}: {game_state}; {source}", package.name);
+            rows.push(PackageRow {
+                name: package.name.clone(),
+                installed: game_state.into(),
+                source: source.into(),
+            });
         }
-        println!("Package folder: {}", self.packages.display());
+        Ok(Snapshot {
+            base: if base_found {
+                format!("Base ZIP: {}", base.display())
+            } else {
+                format!(
+                    "Base ZIP absent; using individual base packages (expected {})",
+                    base.display()
+                )
+            },
+            loader_present: loader_present(&game),
+            rows,
+        })
+    }
+
+    pub fn check_with(&self, report: &mut dyn FnMut(String)) -> Result<()> {
+        let snapshot = self.snapshot()?;
+        report(snapshot.base);
+        report(format!(
+            "BepInEx files: {}",
+            if snapshot.loader_present {
+                "present"
+            } else {
+                "missing"
+            }
+        ));
+        for row in snapshot.rows {
+            report(format!("{}: {}; {}", row.name, row.installed, row.source));
+        }
+        report(format!("Package folder: {}", self.packages.display()));
         Ok(())
     }
 
     pub fn install(&self) -> Result<()> {
+        self.install_with(&mut |message| println!("{message}"))
+    }
+
+    pub fn install_with(&self, report: &mut dyn FnMut(String)) -> Result<()> {
+        macro_rules! progress { ($($args:tt)*) => { report(format!($($args)*)) }; }
         let game = self.game_directory()?;
         let profile = self.read_profile()?;
         let base = self.base_archive(&profile);
@@ -249,13 +346,13 @@ impl Installer {
         let mut missing = Vec::new();
         let mut available = Vec::new();
         if base.is_file() {
-            println!("Reading base ZIP: {}", base.display());
+            progress!("Reading base ZIP: {}", base.display());
             stage_archive(&base, &scratch.0, &game, None, &mut files, &mut targets)?;
         } else {
             for package in &profile.base_packages {
-                match self.package_file(package, &scratch.0)? {
+                match self.package_file(package, &scratch.0, report)? {
                     Some(archive) => {
-                        println!("Preparing base {}", package.name);
+                        progress!("Preparing base {}", package.name);
                         stage_archive(
                             &archive,
                             &scratch.0,
@@ -267,16 +364,16 @@ impl Installer {
                         available.push(&package.name);
                     }
                     None if package_installed(&game, package) => {
-                        println!("Using installed base {}", package.name);
+                        progress!("Using installed base {}", package.name);
                     }
                     None => missing.push(package),
                 }
             }
         }
         for package in &profile.mods {
-            match self.package_file(package, &scratch.0)? {
+            match self.package_file(package, &scratch.0, report)? {
                 Some(archive) => {
-                    println!("Preparing {}", package.name);
+                    progress!("Preparing {}", package.name);
                     stage_archive(
                         &archive,
                         &scratch.0,
@@ -292,7 +389,7 @@ impl Installer {
         }
         let changed: Vec<_> = files.into_values().collect();
         if changed.is_empty() {
-            println!("The available files are already in place.");
+            progress!("The available files are already in place.");
         } else {
             ensure_game_closed()?;
             let lock_path = game.join(".railang-install.lock");
@@ -308,33 +405,38 @@ impl Installer {
                     format!("Could not lock the game folder for installation: {error}")
                 })?;
             let backup = install_files(&game, &self.packages, &changed)?;
-            println!("Installed {} new or updated files.", changed.len());
-            println!(
+            progress!("Installed {} new or updated files.", changed.len());
+            progress!(
                 "Installation record and any replaced files: {}",
                 backup.display()
             );
         }
         for name in available {
-            println!("Ready to load: {name}");
+            progress!("Ready to load: {name}");
         }
         for package in &missing {
-            println!(
+            progress!(
                 "Still needed: {}. Expected {}",
                 package.name,
                 self.packages.join(&package.archive).display()
             );
         }
         if missing.is_empty() {
-            println!("Launch Valheim from Steam and try joining the server.");
+            progress!("Launch Valheim from Steam and try joining the server.");
         } else {
-            println!(
+            progress!(
                 "The server may still reject the connection until the missing packages are installed."
             );
         }
         Ok(())
     }
 
-    fn package_file(&self, package: &Package, scratch: &Path) -> Result<Option<PathBuf>> {
+    fn package_file(
+        &self,
+        package: &Package,
+        scratch: &Path,
+        report: &mut dyn FnMut(String),
+    ) -> Result<Option<PathBuf>> {
         let archive = self.packages.join(&package.archive);
         if archive.is_file() {
             verify_hash(&archive, package)?;
@@ -343,7 +445,7 @@ impl Installer {
         let Some(url) = package.url.as_ref().filter(|_| !self.offline) else {
             return Ok(None);
         };
-        println!("Downloading {}", package.name);
+        report(format!("Downloading {}", package.name));
         let download = scratch.join(&package.archive);
         let status = curl()
             .args([

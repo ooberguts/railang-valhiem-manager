@@ -29,11 +29,15 @@ struct Asset {
 }
 
 pub fn check_and_apply(relaunch: bool) -> Result<bool> {
+    check_and_apply_with(relaunch, &mut |message| println!("{message}"))
+}
+
+pub fn check_and_apply_with(relaunch: bool, report: &mut dyn FnMut(String)) -> Result<bool> {
     let exe = env::current_exe()?;
     let folder = exe.parent().ok_or("Could not locate the app folder")?;
     let repository = update_repository(folder)?;
     let endpoint = format!("https://api.github.com/repos/{repository}/releases/latest");
-    println!("Checking GitHub Releases for an app update...");
+    report("Checking GitHub Releases for an app update...".into());
     let response = curl()
         .args([
             "--fail",
@@ -50,6 +54,7 @@ pub fn check_and_apply(relaunch: bool) -> Result<bool> {
             "--header",
             "User-Agent: railang-valhiem-manager",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .arg(endpoint)
         .output()?;
     if !response.status.success() {
@@ -62,7 +67,7 @@ pub fn check_and_apply(relaunch: bool) -> Result<bool> {
     let release: Release = serde_json::from_slice(&response.stdout)?;
     let version = parse_version(&release.tag_name)?;
     if release.draft || release.prerelease || version <= parse_version(env!("CARGO_PKG_VERSION"))? {
-        println!("There is no newer stable release.");
+        report("There is no newer stable release.".into());
         return Ok(false);
     }
     let asset = release
@@ -97,7 +102,7 @@ pub fn check_and_apply(relaunch: bool) -> Result<bool> {
         .creation_flags(CREATE_NO_WINDOW);
 
     let prepared = (|| -> Result<()> {
-        println!("Downloading {}...", release.tag_name);
+        report(format!("Downloading {}...", release.tag_name));
         let status = curl()
             .args([
                 "--fail",
@@ -112,6 +117,7 @@ pub fn check_and_apply(relaunch: bool) -> Result<bool> {
                 "180",
                 "--max-filesize",
             ])
+            .creation_flags(CREATE_NO_WINDOW)
             .arg(asset.size.to_string())
             .arg("--output")
             .arg(&staged_exe)
@@ -133,10 +139,10 @@ pub fn check_and_apply(relaunch: bool) -> Result<bool> {
         let _ = fs::remove_dir(&stage);
         return Err(error);
     }
-    println!(
+    report(format!(
         "Verified {}. The app will exit to apply the update.",
         release.tag_name
-    );
+    ));
     Ok(true)
 }
 

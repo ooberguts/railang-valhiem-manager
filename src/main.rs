@@ -1,9 +1,13 @@
+#![windows_subsystem = "windows"]
+
+mod gui;
 mod installer;
 mod update;
 
 use std::env;
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::ffi::c_void;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use installer::{Installer, Result};
@@ -23,16 +27,46 @@ Options
   --help            Show this help
   --version         Show the installed manager version
 
-With no arguments, the app opens an interactive menu.";
+With no arguments, the app opens the Windows interface.";
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetStdHandle(kind: u32) -> *mut c_void;
+    fn AttachConsole(process_id: u32) -> i32;
+}
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let result = if args.is_empty() { menu() } else { cli(args) };
+    let graphical = args.is_empty();
+    let result = if graphical {
+        gui::run()
+    } else {
+        attach_cli_console();
+        cli(args)
+    };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Error: {error}");
+            if graphical {
+                native_windows_gui::error_message("Railang Valhiem Manager", &error.to_string());
+            } else {
+                eprintln!("Error: {error}");
+            }
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn attach_cli_console() {
+    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // Keep inherited stdout pipes and files intact when automated callers capture output.
+    unsafe {
+        let output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if output.is_null() || output as isize == -1 {
+            AttachConsole(ATTACH_PARENT_PROCESS);
         }
     }
 }
@@ -80,69 +114,19 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
     }
 }
 
-fn menu() -> Result<()> {
-    let mut installer = Installer::defaults()?;
-    println!("railang valhiem manager {}\n", env!("CARGO_PKG_VERSION"));
-    loop {
-        println!("Game: {}", installer.game.display());
-        println!("1. Check mods");
-        println!("2. Install available mods");
-        println!("3. Set Valheim folder");
-        println!("4. Set base ZIP");
-        println!("5. Open package folder");
-        println!("6. Update app from GitHub");
-        println!("Q. Exit");
-        let Some(choice) = prompt("Choose an option")? else {
-            return Ok(());
-        };
-        let status = match choice.to_ascii_lowercase().as_str() {
-            "1" => installer.check(),
-            "2" => installer.install(),
-            "3" => set_path("Valheim folder", &mut installer.game),
-            "4" => set_path("Base ZIP", &mut installer.base),
-            "5" => installer.open_packages(),
-            "6" => match update::check_and_apply(true) {
-                Ok(true) => return Ok(()),
-                Ok(false) => Ok(()),
-                Err(error) => Err(error),
-            },
-            "q" => return Ok(()),
-            _ => {
-                println!("Choose 1–6 or Q.");
-                Ok(())
-            }
-        };
-        if let Err(error) = status {
-            eprintln!("Error: {error}");
-        }
-        println!();
-    }
-}
-
-fn set_path(label: &str, target: &mut PathBuf) -> Result<()> {
-    if let Some(path) = prompt(label)?.filter(|path| !path.is_empty()) {
-        *target = path.trim_matches('"').into();
-    }
-    Ok(())
-}
-
-fn prompt(label: &str) -> Result<Option<String>> {
-    print!("{label}: ");
-    io::stdout().flush()?;
-    let mut line = String::new();
-    if io::stdin().read_line(&mut line)? == 0 {
-        return Ok(None);
-    }
-    Ok(Some(line.trim().to_owned()))
-}
-
 fn curl() -> Command {
     windows_tool("curl.exe")
+}
+
+fn import_armory_zip(installer: &Installer, path: &Path) -> Result<()> {
+    installer.import_armory_zip(path)
 }
 
 fn windows_tool(name: &str) -> Command {
     let path = env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    Command::new(path.join("System32").join(name))
+    let mut command = Command::new(path.join("System32").join(name));
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
