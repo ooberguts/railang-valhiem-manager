@@ -161,7 +161,7 @@ impl Installer {
 
     pub fn open_packages(&self) -> Result<()> {
         fs::create_dir_all(&self.packages)?;
-        let windows = env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
+        let windows = env::var_os("SystemRoot").ok_or("Windows system directory was not found")?;
         std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
             .arg(&self.packages)
             .spawn()?;

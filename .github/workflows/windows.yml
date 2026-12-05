@@ -35,6 +35,45 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --release --locked
+      - name: Verify fresh installation from public packages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'railang-valheim-fixture'
+          $cache = Join-Path $env:RUNNER_TEMP 'railang-packages'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          New-Item -ItemType File -Path (Join-Path $fixture 'valheim.exe') | Out-Null
+          $manager = 'target/release/railang-valhiem-manager.exe'
+          $first = & $manager install --game $fixture --packages $cache
+          if ($LASTEXITCODE -ne 0) { $first; exit $LASTEXITCODE }
+          $first
+          $expectedFiles = @(
+            'winhttp.dll',
+            'BepInEx/core/BepInEx.dll',
+            'BepInEx/plugins/Jotunn/Jotunn.dll',
+            'BepInEx/plugins/BetterArchery/BetterArchery.dll',
+            'BepInEx/plugins/XPortal/XPortal.dll',
+            'BepInEx/plugins/ValheimRAFT/DynamicLocations.dll',
+            'BepInEx/plugins/ValheimRAFT/ValheimRAFT.dll',
+            'BepInEx/plugins/WackyEpicMMOSystem/EpicMMOSystem.dll',
+            'BepInEx/plugins/JsonDotNET/Newtonsoft.Json.dll',
+            'BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll',
+            'BepInEx/plugins/EpicLoot/EpicLoot.dll'
+          )
+          foreach ($file in $expectedFiles) {
+            if (!(Test-Path -LiteralPath (Join-Path $fixture $file) -PathType Leaf)) {
+              throw "The fresh install is missing $file"
+            }
+          }
+          if (($first | Out-String) -notmatch 'Still needed: Fimbul Armory 1\.0\.0') {
+            throw 'The app did not report the missing Fimbul Armory archive'
+          }
+          $second = & $manager install --offline --game $fixture --packages $cache
+          if ($LASTEXITCODE -ne 0) { $second; exit $LASTEXITCODE }
+          $second
+          if (($second | Out-String) -notmatch 'The available files are already in place\.') {
+            throw 'The repeated offline install was expected to leave package files in place'
+          }
       - name: Upload executable
         uses: actions/upload-artifact@v6
         with:
