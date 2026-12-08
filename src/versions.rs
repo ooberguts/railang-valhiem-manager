@@ -1,6 +1,5 @@
 use serde::Deserialize;
 use std::fs;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path};
 
 #[derive(Deserialize)]
@@ -49,7 +48,11 @@ fn receipt(game: &Path, folder: &str) -> Option<String> {
         let key = file.path.replace('/', "\\").to_ascii_lowercase();
         let plugin_prefix = format!("bepinex\\plugins\\{}\\", folder.to_ascii_lowercase());
         let allowed = if folder.eq_ignore_ascii_case("BepInExPack_Valheim") {
-            key.starts_with("bepinex\\") || key == "winhttp.dll"
+            key.starts_with("bepinex\\")
+                || matches!(
+                    key.as_str(),
+                    "winhttp.dll" | "doorstop_libs\\libdoorstop_x64.dylib"
+                )
         } else {
             key.starts_with(&plugin_prefix)
                 || key.starts_with("bepinex\\patchers\\")
@@ -61,7 +64,7 @@ fn receipt(game: &Path, folder: &str) -> Option<String> {
         let mut checked = game.to_path_buf();
         for component in relative.components() {
             checked.push(component);
-            if fs::symlink_metadata(&checked).ok()?.file_attributes() & 0x400 != 0 {
+            if crate::installer::is_link(&fs::symlink_metadata(&checked).ok()?) {
                 return None;
             }
         }

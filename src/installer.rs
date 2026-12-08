@@ -1,7 +1,11 @@
 use std::collections::{BTreeMap, HashSet};
+#[cfg(windows)]
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+#[cfg(target_os = "macos")]
+use std::os::unix::fs::PermissionsExt;
+#[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,13 +14,37 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
-use crate::{curl, windows_tool};
+use crate::curl;
+#[cfg(target_os = "macos")]
+use crate::macos;
+#[cfg(windows)]
+use crate::windows_tool;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const EMBEDDED_PROFILE: &str = include_str!("../profile.json");
 const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
-const REPARSE_POINT: u32 = 0x400;
+#[cfg(windows)]
+const LOADER_FILES: &[&str] = &["winhttp.dll", "doorstop_config.ini", ".doorstop_version"];
+#[cfg(target_os = "macos")]
+const LOADER_FILES: &[&str] = &[
+    macos::LOADER_SCRIPT,
+    macos::LOADER_LIBRARY,
+    ".doorstop_version",
+];
+#[cfg(windows)]
+const REQUIRED_LOADER_FILES: &[&str] = &[
+    "winhttp.dll",
+    "doorstop_config.ini",
+    "BepInEx/core/BepInEx.dll",
+];
+#[cfg(target_os = "macos")]
+const REQUIRED_LOADER_FILES: &[&str] = &[
+    macos::LOADER_SCRIPT,
+    macos::LOADER_LIBRARY,
+    "BepInEx/core/BepInEx.dll",
+    "BepInEx/core/BepInEx.Preloader.dll",
+];
 
 #[derive(Clone)]
 pub struct Installer {
@@ -86,10 +114,13 @@ impl Drop for Scratch {
 
 impl Installer {
     pub fn defaults() -> Result<Self> {
-        let executable = env::current_exe()?;
-        let app = executable
+        #[cfg(windows)]
+        let app = env::current_exe()?
             .parent()
-            .ok_or("The app folder could not be found")?;
+            .ok_or("The app folder could not be found")?
+            .to_path_buf();
+        #[cfg(target_os = "macos")]
+        let app = macos::data_dir();
         Ok(Self {
             game: default_game(),
             base: PathBuf::new(),
@@ -154,30 +185,59 @@ impl Installer {
         if cached.is_file() {
             return cached;
         }
-        env::var_os("USERPROFILE")
+        #[cfg(windows)]
+        let home = env::var_os("USERPROFILE")
             .map(PathBuf::from)
-            .unwrap_or_default()
-            .join("Downloads")
-            .join(&profile.base_archive)
+            .unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        let home = macos::home();
+        home.join("Downloads").join(&profile.base_archive)
     }
 
-    fn game_directory(&self) -> Result<PathBuf> {
-        let game = fs::canonicalize(&self.game).map_err(|error| {
+    pub fn game_directory(&self) -> Result<PathBuf> {
+        #[cfg(windows)]
+        let folder = self.game.as_path();
+        #[cfg(target_os = "macos")]
+        let folder = if self
+            .game
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("valheim.app"))
+        {
+            self.game
+                .parent()
+                .ok_or("Choose the folder containing Valheim.app")?
+        } else {
+            self.game.as_path()
+        };
+        let game = fs::canonicalize(folder).map_err(|error| {
             format!(
                 "Could not open Valheim folder {}: {error}",
                 self.game.display()
             )
         })?;
+        #[cfg(windows)]
         if !game.join("valheim.exe").is_file() {
             return Err(format!("valheim.exe was not found in {}", self.game.display()).into());
+        }
+        #[cfg(target_os = "macos")]
+        if macos::game_executable(&game).is_none() {
+            return Err(
+                format!("The Steam Valheim app was not found in {}", game.display()).into(),
+            );
         }
         Ok(game)
     }
 
     pub fn open_packages(&self) -> Result<()> {
         fs::create_dir_all(&self.packages)?;
-        let windows = env::var_os("SystemRoot").ok_or("Windows system directory was not found")?;
-        std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+        #[cfg(windows)]
+        let opener = PathBuf::from(
+            env::var_os("SystemRoot").ok_or("Windows system directory was not found")?,
+        )
+        .join("explorer.exe");
+        #[cfg(target_os = "macos")]
+        let opener = "/usr/bin/open";
+        std::process::Command::new(opener)
             .arg(&self.packages)
             .spawn()?;
         Ok(())
@@ -298,7 +358,7 @@ impl Installer {
             io::copy(&mut input, &mut output)?;
             output.sync_all()?;
         }
-        if metadata_without_reparse(&target)?.is_some() {
+        if metadata_without_links(&target)?.is_some() {
             if sha256(&prepared)? == sha256(&target)? {
                 return Ok(());
             }
@@ -447,10 +507,11 @@ impl Installer {
         }
 
         ensure_game_closed()?;
+        let _lock = lock_game(&game)?;
         fs::create_dir_all(&self.packages)?;
         let scratch = Scratch::new(&self.packages, "staging")?;
         let mut files = BTreeMap::new();
-        let mut targets = HashSet::new();
+        let mut targets = BTreeMap::new();
         let mut missing = Vec::new();
         let mut available = Vec::new();
         if let Some(package) = selected {
@@ -473,11 +534,11 @@ impl Installer {
                 &mut targets,
             )?;
             available.push(&package.name);
-        } else if base.is_file() {
-            progress!("Reading base ZIP: {}", base.display());
-            stage_archive(&base, &scratch.0, &game, None, &mut files, &mut targets)?;
         } else {
-            for package in &profile.base_packages {
+            for package in profile.base_packages.iter().filter(|package| {
+                !base.is_file()
+                    || (cfg!(target_os = "macos") && package.layout.as_deref() == Some("loader"))
+            }) {
                 match self.package_file(package, &scratch.0, report)? {
                     Some(archive) => {
                         progress!("Preparing base {}", package.name);
@@ -491,7 +552,11 @@ impl Installer {
                             &mut targets,
                         )?;
                         if package.sha256.is_some() {
-                            let package_targets = targets.difference(&before).cloned().collect();
+                            let package_targets = targets
+                                .iter()
+                                .filter(|(key, _)| !before.contains_key(*key))
+                                .map(|(key, path)| (key.clone(), path.clone()))
+                                .collect();
                             stage_receipt(
                                 &game,
                                 &scratch.0,
@@ -508,15 +573,16 @@ impl Installer {
                     None => missing.push(package),
                 }
             }
+            if base.is_file() {
+                progress!("Reading base ZIP: {}", base.display());
+                stage_archive(&base, &scratch.0, &game, None, &mut files, &mut targets)?;
+            }
         }
         for package in profile.mods.iter().filter(|_| selected.is_none()) {
-            let prefix = format!(
-                "bepinex\\plugins\\{}\\",
-                package.folder.to_ascii_lowercase()
-            );
+            let prefix = format!("bepinex/plugins/{}/", package.folder.to_ascii_lowercase());
             if base.is_file()
                 && targets
-                    .iter()
+                    .keys()
                     .any(|target| target.starts_with(&prefix) && target.ends_with(".dll"))
             {
                 progress!("Using {} from the client ZIP", package.name);
@@ -536,7 +602,11 @@ impl Installer {
                         &mut targets,
                     )?;
                     if package.sha256.is_some() {
-                        let package_targets = targets.difference(&before).cloned().collect();
+                        let package_targets = targets
+                            .iter()
+                            .filter(|(key, _)| !before.contains_key(*key))
+                            .map(|(key, path)| (key.clone(), path.clone()))
+                            .collect();
                         stage_receipt(&game, &scratch.0, package, &package_targets, &mut files)?;
                     }
                     available.push(&package.name);
@@ -554,18 +624,6 @@ impl Installer {
             progress!("The available files are already in place.");
         } else {
             ensure_game_closed()?;
-            let lock_path = game.join(".railang-install.lock");
-            metadata_without_reparse(&lock_path)?;
-            let _lock = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .share_mode(0)
-                .open(lock_path)
-                .map_err(|error| {
-                    format!("Could not lock the game folder for installation: {error}")
-                })?;
             let backup = install_files(&game, &self.packages, &changed)?;
             progress!("Installed {} new or updated files.", changed.len());
             progress!(
@@ -588,7 +646,10 @@ impl Installer {
                 "Selected package processed. Check the other packages before joining the server."
             );
         } else if missing.is_empty() {
+            #[cfg(windows)]
             progress!("Launch Valheim from Steam and try joining the server.");
+            #[cfg(target_os = "macos")]
+            progress!("Start Steam, then choose Play modded in the manager.");
         } else {
             progress!(
                 "The server may still reject the connection until the missing packages are installed."
@@ -672,7 +733,7 @@ fn stage_receipt(
     game: &Path,
     stage: &Path,
     package: &Package,
-    targets: &HashSet<String>,
+    targets: &BTreeMap<String, PathBuf>,
     files: &mut BTreeMap<String, PlannedFile>,
 ) -> Result<()> {
     let (_, version) = package_name_version(&package.name);
@@ -686,28 +747,25 @@ fn stage_receipt(
             .join(&package.folder)
             .join(".railang-receipt.json")
     };
-    let key = relative.to_string_lossy().to_ascii_lowercase();
-    if targets.contains(&key) {
+    let key = path_key(&relative);
+    if targets.contains_key(&key) {
         return Err("Archive contains the reserved installation receipt".into());
     }
-    let mut dlls: Vec<_> = targets
-        .iter()
-        .filter(|path| path.ends_with(".dll"))
-        .collect();
-    dlls.sort();
     let mut receipt_files = Vec::new();
-    for path in dlls {
+    for (path, relative) in targets.iter().filter(|(path, _)| {
+        path.ends_with(".dll") || cfg!(target_os = "macos") && path.ends_with(".dylib")
+    }) {
         let actual = match files.get(path) {
             Some(file) => file.staged.clone(),
-            None => checked_target(game, Path::new(path))?,
+            None => checked_target(game, relative)?,
         };
-        receipt_files.push(serde_json::json!({ "path": path, "sha256": sha256(&actual)? }));
+        receipt_files.push(serde_json::json!({ "path": relative, "sha256": sha256(&actual)? }));
     }
     if receipt_files.is_empty() {
         return Err("Package has no DLLs to record".into());
     }
     let target = checked_target(game, &relative)?;
-    let existing = metadata_without_reparse(&target)?;
+    let existing = metadata_without_links(&target)?;
     if existing.as_ref().is_some_and(|info| !info.is_file()) {
         return Err(format!("Expected a file at {}", target.display()).into());
     }
@@ -744,6 +802,7 @@ fn package_name_version(name: &str) -> (&str, &str) {
     (name, "Unknown")
 }
 
+#[cfg(windows)]
 fn default_game() -> PathBuf {
     let mut candidates = vec![PathBuf::from(r"D:\SteamLibrary\steamapps\common\Valheim")];
     if let Some(program_files) = env::var_os("ProgramFiles(x86)") {
@@ -756,14 +815,29 @@ fn default_game() -> PathBuf {
         .clone()
 }
 
-fn loader_present(game: &Path) -> bool {
-    [
-        "winhttp.dll",
-        "doorstop_config.ini",
-        "BepInEx/core/BepInEx.dll",
-    ]
-    .iter()
-    .all(|name| game.join(name).is_file())
+#[cfg(target_os = "macos")]
+use macos::{default_game, ensure_game_closed};
+
+pub(crate) fn loader_present(game: &Path) -> bool {
+    REQUIRED_LOADER_FILES
+        .iter()
+        .all(|name| game.join(name).is_file())
+}
+
+fn lock_game(game: &Path) -> Result<File> {
+    let path = game.join(".railang-install.lock");
+    metadata_without_links(&path)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    options.share_mode(0);
+    let file = options
+        .open(path)
+        .map_err(|error| format!("Could not lock the game folder for installation: {error}"))?;
+    #[cfg(target_os = "macos")]
+    file.try_lock()
+        .map_err(|error| format!("Could not lock the game folder for installation: {error}"))?;
+    Ok(file)
 }
 
 // Offline fallback trusts a managed base plugin folder only when it contains a DLL.
@@ -780,7 +854,7 @@ fn package_installed(game: &Path, package: &Package) -> bool {
             let Ok(info) = fs::symlink_metadata(entry.path()) else {
                 return false;
             };
-            if info.file_attributes() & REPARSE_POINT != 0 {
+            if is_link(&info) {
                 return false;
             }
             if info.is_dir() {
@@ -796,6 +870,7 @@ fn package_installed(game: &Path, package: &Package) -> bool {
     contains_dll(&game.join("BepInEx/plugins").join(&package.folder))
 }
 
+#[cfg(windows)]
 fn ensure_game_closed() -> Result<()> {
     let output = windows_tool("tasklist.exe")
         .args(["/FO", "CSV", "/NH"])
@@ -852,6 +927,7 @@ fn archive_directory(name: &str) -> bool {
 }
 
 fn destination(parts: &[&str], package: Option<&Package>) -> Option<PathBuf> {
+    #[cfg(windows)]
     let first = parts[0];
     let bepinex = parts
         .iter()
@@ -871,21 +947,29 @@ fn destination(parts: &[&str], package: Option<&Package>) -> Option<PathBuf> {
                 }
                 return None;
             }
-            let filename = parts.last()?;
-            return ["winhttp.dll", "doorstop_config.ini", ".doorstop_version"]
-                .iter()
-                .find(|allowed| filename.eq_ignore_ascii_case(allowed))
-                .map(|_| PathBuf::from(*filename));
+            return LOADER_FILES.iter().find_map(|allowed| {
+                let path: Vec<_> = allowed.split('/').collect();
+                let suffix = parts.get(parts.len().checked_sub(path.len())?..)?;
+                suffix
+                    .iter()
+                    .zip(path)
+                    .all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    .then(|| PathBuf::from(allowed))
+            });
         }
         return match (bepinex, parts.len()) {
             (Some(0), 3..) if ["config", "core", "patchers", "plugins"].contains(&parts[1]) => {
+                // Mac installs the native loader and its default config from the pinned package.
+                if cfg!(target_os = "macos")
+                    && (parts[1] == "core"
+                        || parts[1] == "config" && parts[2].eq_ignore_ascii_case("BepInEx.cfg"))
+                {
+                    return None;
+                }
                 Some(parts.iter().collect())
             }
-            (_, 1)
-                if ["winhttp.dll", "doorstop_config.ini", ".doorstop_version"].contains(&first) =>
-            {
-                Some(PathBuf::from(first))
-            }
+            #[cfg(windows)]
+            (_, 1) if LOADER_FILES.contains(&first) => Some(PathBuf::from(first)),
             _ => None,
         };
     }
@@ -945,20 +1029,26 @@ fn destination(parts: &[&str], package: Option<&Package>) -> Option<PathBuf> {
     Some(path)
 }
 
+fn path_key(relative: &Path) -> String {
+    relative
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase()
+}
+
 fn stage_archive(
     path: &Path,
     stage: &Path,
     game: &Path,
     package: Option<&Package>,
     files: &mut BTreeMap<String, PlannedFile>,
-    targets: &mut HashSet<String>,
+    targets: &mut BTreeMap<String, PathBuf>,
 ) -> Result<()> {
     let mut archive = ZipArchive::new(File::open(path)?)
         .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
     let mut total = 0_u64;
     let mut has_plugin = false;
-    let mut has_loader = false;
-    let mut has_core = false;
+    let mut loader_files = HashSet::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         if archive_directory(entry.name()) {
@@ -980,19 +1070,23 @@ fn stage_archive(
             relative = PathBuf::from("BepInEx/plugins/WackyEpicMMOSystem");
             relative.extend(&parts[3..]);
         }
-        let key = relative.to_string_lossy().to_ascii_lowercase();
-        if !targets.insert(key.clone()) {
+        let key = path_key(&relative);
+        if targets.insert(key.clone(), relative.clone()).is_some() {
             return Err(format!("Multiple ZIP entries target {}", relative.display()).into());
         }
         has_plugin |= relative.starts_with("BepInEx/plugins") && key.ends_with(".dll");
-        has_loader |= relative == Path::new("winhttp.dll");
-        has_core |= relative == Path::new("BepInEx/core/BepInEx.dll");
+        if let Some(required) = REQUIRED_LOADER_FILES
+            .iter()
+            .find(|name| Path::new(name) == relative)
+        {
+            loader_files.insert(*required);
+        }
         total = total.checked_add(entry.size()).ok_or("ZIP size overflow")?;
         if total > MAX_ARCHIVE_BYTES {
             return Err(format!("Expanded size limit exceeded for {}", path.display()).into());
         }
         let target = checked_target(game, &relative)?;
-        let existing = metadata_without_reparse(&target)?;
+        let existing = metadata_without_links(&target)?;
         if let Some(metadata) = &existing {
             if !metadata.is_file() {
                 return Err(format!("Expected a file at {}", target.display()).into());
@@ -1007,11 +1101,11 @@ fn stage_archive(
             let plugins = game.join("BepInEx/plugins");
             reject_duplicate_dll(&plugins, relative.file_name().unwrap_or_default(), &target)?;
             let filename = relative.file_name().unwrap_or_default().to_string_lossy();
-            if targets.iter().any(|other| {
+            if targets.keys().any(|other| {
                 other != &key
-                    && other.starts_with("bepinex\\plugins\\")
+                    && other.starts_with("bepinex/plugins/")
                     && other
-                        .rsplit('\\')
+                        .rsplit('/')
                         .next()
                         .is_some_and(|part| part.eq_ignore_ascii_case(&filename))
             }) {
@@ -1028,8 +1122,20 @@ fn stage_archive(
             }
             copied
         };
+        #[cfg(windows)]
+        let permissions_match = true;
+        #[cfg(target_os = "macos")]
+        let permissions_match = if relative == Path::new(macos::LOADER_SCRIPT) {
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+            existing
+                .as_ref()
+                .is_some_and(|info| info.permissions().mode() & 0o100 != 0)
+        } else {
+            true
+        };
         if let Some(metadata) = &existing {
-            if metadata.len() == copied && sha256(&staged)? == sha256(&target)? {
+            if permissions_match && metadata.len() == copied && sha256(&staged)? == sha256(&target)?
+            {
                 continue;
             }
         }
@@ -1043,9 +1149,13 @@ fn stage_archive(
         );
     }
     let loader = package.is_some_and(|package| package.layout.as_deref() == Some("loader"));
-    if (loader && !(has_loader && has_core))
+    let needs_loader = loader || cfg!(windows) && package.is_none();
+    if (needs_loader
+        && REQUIRED_LOADER_FILES.iter().any(|file| {
+            // Existing Windows client ZIPs can omit Doorstop's configuration.
+            *file != "doorstop_config.ini" && !loader_files.contains(file)
+        }))
         || (!loader && !has_plugin)
-        || (package.is_none() && !(has_loader && has_core))
     {
         return Err(format!(
             "{} does not contain the expected Valheim mod files",
@@ -1057,13 +1167,13 @@ fn stage_archive(
 }
 
 fn reject_duplicate_dll(directory: &Path, name: &std::ffi::OsStr, target: &Path) -> Result<()> {
-    if metadata_without_reparse(directory)?.is_none() {
+    if metadata_without_links(directory)?.is_none() {
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let info = entry.metadata()?;
-        if info.file_attributes() & REPARSE_POINT != 0 {
+        if is_link(&info) {
             continue;
         }
         if info.is_dir() {
@@ -1089,7 +1199,7 @@ fn checked_target(game: &Path, relative: &Path) -> Result<PathBuf> {
     let mut components = relative.components().peekable();
     while let Some(component) = components.next() {
         path.push(component);
-        if let Some(metadata) = metadata_without_reparse(&path)? {
+        if let Some(metadata) = metadata_without_links(&path)? {
             if components.peek().is_some() && !metadata.is_dir() {
                 return Err(format!("Expected a directory at {}", path.display()).into());
             }
@@ -1098,10 +1208,17 @@ fn checked_target(game: &Path, relative: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn metadata_without_reparse(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    return metadata.file_attributes() & 0x400 != 0;
+    #[cfg(target_os = "macos")]
+    metadata.file_type().is_symlink()
+}
+
+fn metadata_without_links(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_attributes() & REPARSE_POINT != 0 => Err(format!(
-            "The installation path contains a Windows link: {}",
+        Ok(metadata) if is_link(&metadata) => Err(format!(
+            "The installation path contains a symbolic link or reparse point: {}",
             path.display()
         )
         .into()),
@@ -1119,7 +1236,7 @@ fn install_files(game: &Path, packages: &Path, files: &[PlannedFile]) -> Result<
     let mut record = File::create(backup.join("changes.txt"))?;
     for file in files {
         let source = checked_target(game, &file.relative)?;
-        if metadata_without_reparse(&source)?.is_some() != file.existed {
+        if metadata_without_links(&source)?.is_some() != file.existed {
             return Err(format!(
                 "{} changed during preparation. Run the installer again.",
                 source.display()
@@ -1186,7 +1303,10 @@ fn atomic_copy(source: &Path, target: &Path) -> Result<()> {
         .create_new(true)
         .open(&temporary)?;
     let written = (|| -> Result<()> {
-        io::copy(&mut File::open(source)?, &mut file)?;
+        let mut input = File::open(source)?;
+        io::copy(&mut input, &mut file)?;
+        #[cfg(target_os = "macos")]
+        file.set_permissions(input.metadata()?.permissions())?;
         file.sync_all()?;
         Ok(())
     })();
@@ -1354,6 +1474,7 @@ mod tests {
             .unwrap(),
             PathBuf::from("BepInEx/core/BepInEx.dll")
         );
+        #[cfg(windows)]
         assert_eq!(
             destination(&["BepInExPack_Valheim", "winhttp.dll"], Some(&loader)).unwrap(),
             PathBuf::from("winhttp.dll")

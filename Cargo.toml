@@ -1,12 +1,17 @@
 [package]
 name = "railang-valhiem-manager"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2024"
-description = "Windows mod installer for the Fimbulsaga Valheim server"
+description = "Desktop mod installer for the Fimbulsaga Valheim server"
 
 [dependencies]
-native-windows-gui = { version = "1.0.13", default-features = false, features = ["file-dialog", "list-view", "notice", "progress-bar", "image-decoder"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["embed-resource", "file-dialog", "list-view", "notice", "progress-bar", "image-decoder"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

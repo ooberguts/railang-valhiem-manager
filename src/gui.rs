@@ -236,7 +236,10 @@ pub fn run() -> Result<()> {
     nwg::Font::set_global_family("Segoe UI")?;
     let defaults = Installer::defaults()?;
     let mut ui = Ui::default();
+    let resources = nwg::EmbedResource::load(None)?;
+    let app_icon = nwg::Icon::from_embed(&resources, Some(1), None)?;
     nwg::Window::builder()
+        .icon(Some(&app_icon))
         .size((800, 730))
         .position((200, 100))
         .title("Railang Valhiem Manager")

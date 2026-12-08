@@ -1,14 +1,23 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(windows)]
 mod gui;
 mod installer;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+mod macos_ui;
 mod update;
 mod versions;
 
 use std::env;
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use installer::{Installer, Result};
@@ -20,7 +29,7 @@ const HELP: &str = "railang valhiem manager
   update     Download and apply a newer GitHub release
 
 Options
-  --game PATH       Valheim folder containing valheim.exe
+  --game PATH       Valheim installation folder
   --base PATH       Override the original client ZIP location
   --packages PATH   Override the package cache
   --profile PATH    Override the mod list JSON
@@ -29,10 +38,9 @@ Options
   --help            Show this help
   --version         Show the installed manager version
 
-With no arguments, the app opens the Windows interface.";
+With no arguments, the app opens the desktop interface.";
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
-
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetStdHandle(kind: u32) -> *mut c_void;
@@ -43,24 +51,37 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let graphical = args.is_empty();
     let result = if graphical {
-        gui::run()
+        run_gui()
     } else {
+        #[cfg(windows)]
         attach_cli_console();
         cli(args)
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            #[cfg(windows)]
             if graphical {
                 native_windows_gui::error_message("Railang Valhiem Manager", &error.to_string());
-            } else {
-                eprintln!("Error: {error}");
+                return ExitCode::FAILURE;
             }
+            eprintln!("Error: {error}");
             ExitCode::FAILURE
         }
     }
 }
 
+#[cfg(windows)]
+fn run_gui() -> Result<()> {
+    gui::run()
+}
+
+#[cfg(target_os = "macos")]
+fn run_gui() -> Result<()> {
+    macos_ui::run()
+}
+
+#[cfg(windows)]
 fn attach_cli_console() {
     const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
     const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
@@ -129,9 +150,14 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
 }
 
 fn curl() -> Command {
-    windows_tool("curl.exe")
+    #[cfg(windows)]
+    return windows_tool("curl.exe");
+
+    #[cfg(target_os = "macos")]
+    Command::new("/usr/bin/curl")
 }
 
+#[cfg(windows)]
 fn launch_valheim(modded: bool) -> Result<()> {
     let output = windows_tool("reg.exe")
         .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
@@ -161,11 +187,12 @@ fn import_armory_zip(installer: &Installer, path: &Path) -> Result<()> {
     installer.import_armory_zip(path)
 }
 
+#[cfg(windows)]
 fn windows_tool(name: &str) -> Command {
     let path = env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let mut command = Command::new(path.join("System32").join(name));
-    command.creation_flags(CREATE_NO_WINDOW);
+    command.creation_flags(0x08000000);
     command
 }
