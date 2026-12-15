@@ -42,6 +42,18 @@ The manager downloads pinned packages from Thunderstore and verifies each archiv
 
 </details>
 
+## English and compatibility
+
+Set **Language** to **English** in Valheim's settings. The pinned Warfare and Wizardry packages include English translations, and the installer preserves them along with the other languages. Captain SkillTree and WackyEpicMMOSystem also advertise English support. Some mods, custom client ZIPs, existing configuration, or server-synchronized text may still contain untranslated text; verify these in game. The manager does not overwrite your game language or existing mod configuration.
+
+The Mac build installs the macOS loader from the pinned BepInEx package. It supports Steam's Mac edition; the Mac App Store edition is not supported. Compatibility of individual mods and a particular server/game version must still be tested in game.
+
+## Mac: saved servers and characters
+
+**Servers…** saves a name and an IP/hostname with port or a join code. Add, edit, or delete entries, then copy the address into Valheim's Join Game screen. An optional password is stored in macOS Keychain, not in the server list. Choose **Copy password** to paste it into Valheim; the copied value remains on the system clipboard until replaced. This feature is a client-side address book: it does not create, configure, or host a dedicated server, or automatically log in.
+
+**Local characters…** opens the local character folder when it can find it. Choose a `.fch` file from a `characters_local` folder to read and change its in-game name. Close Valheim first. The manager validates the save checksum and supported format, preserves the rest of the data, and makes a backup in `~/Library/Application Support/Railang Valhiem Manager/character-backups` before writing. It refuses unknown save versions and files outside a `characters_local` folder. For a Steam Cloud character, use Valheim's **Manage saves → Move to local**, close the game, then edit the local copy. Keep your own backup as well, and test with a copy first. Character and server tools are currently available in the Mac interface.
+
 ## Update the manager
 
 Choose **Update app** to check for a newer stable version. The manager downloads your platform’s build from GitHub Releases, verifies its published SHA-256, replaces the app, and reopens it. [Release history](https://github.com/ooberguts/railang-valhiem-manager/releases)

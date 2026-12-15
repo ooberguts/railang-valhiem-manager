@@ -82,6 +82,21 @@ fn request(
                 json!({ "base": snapshot.base, "loader": snapshot.loader_present, "rows": rows }),
             );
         }
+        "character-name" => {
+            return Ok(json!({ "name": crate::characters::name(Path::new(key))? }));
+        }
+        "character-rename" => {
+            crate::macos::ensure_game_closed()?;
+            let data: Value = serde_json::from_str(key)?;
+            let path = data["path"].as_str().ok_or("Missing character path")?;
+            let name = data["name"].as_str().ok_or("Missing character name")?;
+            let backup = crate::characters::rename(
+                Path::new(path),
+                name,
+                &crate::macos::data_dir().join("character-backups"),
+            )?;
+            return Ok(json!({ "backup": backup }));
+        }
         "install" => installer.install_with(report)?,
         "selected" => installer.install_selected_with(key, report)?,
         "import" => {
