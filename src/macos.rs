@@ -71,9 +71,11 @@ fn process_running(name: &str) -> Result<bool> {
     if !output.status.success() {
         return Err("macOS could not check which games and apps are running.".into());
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .any(|line| line.trim().eq_ignore_ascii_case(name)))
+    Ok(String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        Path::new(line.trim())
+            .file_name()
+            .is_some_and(|part| part.to_string_lossy().eq_ignore_ascii_case(name))
+    }))
 }
 
 pub fn launch(game: &Path, modded: bool) -> Result<()> {

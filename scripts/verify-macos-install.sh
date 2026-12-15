@@ -23,7 +23,9 @@ for file in \
     'BepInEx/plugins/WackyEpicMMOSystem/EpicMMOSystem.dll' \
     'BepInEx/plugins/JsonDotNET/Newtonsoft.Json.dll' 'BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll' \
     'BepInEx/plugins/EpicLoot/EpicLoot.dll' 'BepInEx/plugins/Warfare/Warfare.dll' \
-    'BepInEx/plugins/Wizardry/Wizardry.dll'; do
+    'BepInEx/plugins/Wizardry/Wizardry.dll' \
+    'BepInEx/config/TherzieTranslations/Warfare/Warfare.English-LatestUpToDate.yml' \
+    'BepInEx/config/TherzieTranslations/Wizardry/Wizardry.English-LatestUpToDate.yml'; do
     test -f "$game/$file"
 done
 test -x "$game/start_game_bepinex.sh"

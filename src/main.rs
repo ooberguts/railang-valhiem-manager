@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod characters;
 #[cfg(windows)]
 mod gui;
 mod installer;

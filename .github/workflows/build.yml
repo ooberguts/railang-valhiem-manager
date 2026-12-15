@@ -82,8 +82,8 @@ jobs:
             'BepInEx/plugins/EpicLoot/EpicLoot.dll',
             'BepInEx/plugins/Warfare/Warfare.dll',
             'BepInEx/plugins/Wizardry/Wizardry.dll',
-            'BepInEx/config/TherzieTranslations/Warfare/Warfare.German.yml',
-            'BepInEx/config/TherzieTranslations/Wizardry/Wizardry.German.yml'
+            'BepInEx/config/TherzieTranslations/Warfare/Warfare.English-LatestUpToDate.yml',
+            'BepInEx/config/TherzieTranslations/Wizardry/Wizardry.English-LatestUpToDate.yml'
           )
           foreach ($file in $expectedFiles) {
             if (!(Test-Path -LiteralPath (Join-Path $fixture $file) -PathType Leaf)) {
