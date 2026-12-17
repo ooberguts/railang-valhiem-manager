@@ -48,11 +48,11 @@ jobs:
               Start-Sleep -Milliseconds 250
             }
             if ($gui.MainWindowTitle -ne 'Railang Valhiem Manager') {
-              throw 'The manager did not open its main window'
+              throw "Dashboard did not load. Window title was '$($gui.MainWindowTitle)'"
             }
-            if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(5000) -or $gui.ExitCode -ne 0) {
-              throw 'The manager did not close normally'
-            }
+            if (!$gui.CloseMainWindow()) { throw 'Could not send a close request' }
+            if (!$gui.WaitForExit(10000)) { throw 'Timed out closing the dashboard' }
+            if ($gui.ExitCode -ne 0) { throw "Dashboard exited with code $($gui.ExitCode)" }
           } finally {
             if (!$gui.HasExited) { $gui.Kill() }
           }

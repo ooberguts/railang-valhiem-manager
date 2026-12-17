@@ -3,7 +3,13 @@ use native_windows_gui as nwg;
 use raw_window_handle::{HandleError, HasWindowHandle, Win32WindowHandle, WindowHandle};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{cell::Cell, num::NonZeroIsize, rc::Rc, sync::mpsc, thread};
+use std::{
+    cell::{Cell, OnceCell},
+    num::NonZeroIsize,
+    rc::Rc,
+    sync::mpsc,
+    thread,
+};
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 struct Host(nwg::Window);
@@ -91,82 +97,104 @@ pub fn run() -> Result<()> {
     let mut context = WebContext::new(Some(data.join("Railang Valhiem Manager/WebView")));
     // NavigateToString uses a data URL. Only allow the initial embedded page.
     let initial_load = Cell::new(true);
-    let view = Rc::new(WebViewBuilder::new_with_web_context(&mut context)
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_browser_accelerator_keys(false)
         .with_default_context_menus(false)
         .with_devtools(false)
         .with_navigation_handler(move |_| initial_load.replace(false))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |message| {
-            let Ok(request) = serde_json::from_str::<Request>(message.body()) else { return };
-            if working.replace(true) { return; }
+            let Ok(request) = serde_json::from_str::<Request>(message.body()) else {
+                return;
+            };
+            if working.replace(true) {
+                return;
+            }
             let tx = tx.clone();
             // Dispatch via Notice so native modal dialogs run outside the WebView callback.
             thread::spawn(move || {
                 let post = |event| {
-                    if tx.send(event).is_ok() { sender.notice(); }
+                    if tx.send(event).is_ok() {
+                        sender.notice();
+                    }
                 };
-                if matches!(request.action.as_str(), "browseGame" | "browseBase" | "browseArmory") {
+                if matches!(
+                    request.action.as_str(),
+                    "browseGame" | "browseBase" | "browseArmory"
+                ) {
                     post(Message::Browse(request.action));
                     return;
                 }
-                let result = dashboard::request(&request.action, &request.game, &request.base,
-                    &request.key, &mut |line| post(Message::Progress(line)));
-                post(Message::Done(result.unwrap_or_else(|e| json!({"error": e.to_string()}))));
+                let result = dashboard::request(
+                    &request.action,
+                    &request.game,
+                    &request.base,
+                    &request.key,
+                    &mut |line| post(Message::Progress(line)),
+                );
+                post(Message::Done(
+                    result.unwrap_or_else(|e| json!({"error": e.to_string()})),
+                ));
             });
-        })
-        .build(host.as_ref())
-        .map_err(|error| format!("Could not open the dashboard. Check the Microsoft Edge WebView2 Runtime. {error}"))?);
+        });
+    // Bind only the top-level window, before WebView2 creates its child windows.
+    let view = Rc::new(OnceCell::<WebView>::new());
     let parent = host.clone();
     let dashboard = view.clone();
-    let handler = nwg::bind_event_handler(
-        &host.0.handle,
-        &host.0.handle,
-        move |event, data, handle| {
-            match event {
-                nwg::Event::OnWindowClose if handle == parent.0 => {
-                    if busy.get() {
-                        if let nwg::EventData::OnWindowClose(close) = data {
-                            close.close(false);
-                        }
-                        nwg::modal_info_message(
-                            &parent.0,
-                            "Working",
-                            "Please wait for the current operation to finish.",
-                        );
-                    } else {
-                        nwg::stop_thread_dispatch();
+    let handler = nwg::full_bind_event_handler(&host.0.handle, move |event, data, handle| {
+        match event {
+            nwg::Event::OnWindowClose if handle == parent.0 => {
+                if busy.get() {
+                    if let nwg::EventData::OnWindowClose(close) = data {
+                        close.close(false);
                     }
+                    nwg::modal_info_message(
+                        &parent.0,
+                        "Working",
+                        "Please wait for the current operation to finish.",
+                    );
+                } else {
+                    nwg::stop_thread_dispatch();
                 }
-                nwg::Event::OnNotice if handle == notice => {
-                    for message in rx.try_iter() {
-                        let result = match message {
-                            Message::Progress(line) => {
-                                send(&dashboard, json!({"progress":line}));
-                                continue;
-                            }
-                            Message::Browse(action) => browse(&parent.0, &action)
-                                .unwrap_or_else(|error| json!({"error":error.to_string()})),
-                            Message::Done(value) => value,
-                        };
-                        busy.set(false);
-                        // Signal readiness after the first profile scan, including a missing game.
-                        if result.get("rows").is_some() || result.get("error").is_some() {
-                            parent.0.set_text("Railang Valhiem Manager");
-                        }
-                        if result["restart"] == true {
-                            nwg::stop_thread_dispatch();
-                        } else {
-                            send(&dashboard, result);
-                        }
-                    }
-                }
-                _ => {}
             }
-        },
-    );
-    view.load_html(&dashboard::html())?;
-    nwg::dispatch_thread_events();
+            nwg::Event::OnNotice if handle == notice => {
+                let Some(dashboard) = dashboard.get() else {
+                    return;
+                };
+                for message in rx.try_iter() {
+                    let result = match message {
+                        Message::Progress(line) => {
+                            send(dashboard, json!({"progress":line}));
+                            continue;
+                        }
+                        Message::Browse(action) => browse(&parent.0, &action)
+                            .unwrap_or_else(|error| json!({"error":error.to_string()})),
+                        Message::Done(value) => value,
+                    };
+                    busy.set(false);
+                    // Signal readiness after the first profile scan, including a missing game.
+                    if result.get("rows").is_some() || result.get("error").is_some() {
+                        parent.0.set_text("Railang Valhiem Manager");
+                    }
+                    if result["restart"] == true {
+                        nwg::stop_thread_dispatch();
+                    } else {
+                        send(dashboard, result);
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+    let result = builder.build(host.as_ref()).and_then(|webview| {
+        let dashboard = view.get_or_init(|| webview);
+        dashboard.load_html(&dashboard::html())?;
+        nwg::dispatch_thread_events();
+        Ok(())
+    });
     nwg::unbind_event_handler(&handler);
-    Ok(())
+    result.map_err(|error| {
+        format!("Could not open the dashboard. Check the Microsoft Edge WebView2 Runtime. {error}")
+            .into()
+    })
 }

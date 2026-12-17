@@ -65,7 +65,7 @@ fn main() -> ExitCode {
         Err(error) => {
             #[cfg(windows)]
             if graphical {
-                native_windows_gui::error_message("Railang Valhiem Manager", &error.to_string());
+                native_windows_gui::error_message("Railang startup error", &error.to_string());
                 return ExitCode::FAILURE;
             }
             eprintln!("Error: {error}");
