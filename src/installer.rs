@@ -95,6 +95,7 @@ struct PlannedFile {
     relative: PathBuf,
     staged: PathBuf,
     existed: bool,
+    remove: bool,
 }
 
 struct Scratch(PathBuf);
@@ -652,13 +653,21 @@ impl Installer {
                 stage_receipt(&game, &scratch.0, package, &targets, &mut files)?;
             }
         }
+        plan_duplicate_removals(&game, &targets, &mut files)?;
         let changed: Vec<_> = files.into_values().collect();
         if changed.is_empty() {
             progress!("The available files are already in place.");
         } else {
             ensure_game_closed()?;
             let backup = install_files(&game, &self.packages, &changed)?;
-            progress!("Installed {} new or updated files.", changed.len());
+            let removed = changed.iter().filter(|file| file.remove).count();
+            progress!(
+                "Installed {} new or updated files.",
+                changed.len() - removed
+            );
+            if removed > 0 {
+                progress!("Moved {removed} conflicting plugin DLL(s) to the installation backup.");
+            }
             progress!(
                 "Installation record and any replaced files: {}",
                 backup.display()
@@ -818,6 +827,7 @@ fn stage_receipt(
             relative,
             staged,
             existed: existing.is_some(),
+            remove: false,
         },
     );
     Ok(())
@@ -1135,8 +1145,6 @@ fn stage_archive(
             }
         }
         if package.is_some() && relative.starts_with("BepInEx/plugins") && key.ends_with(".dll") {
-            let plugins = game.join("BepInEx/plugins");
-            reject_duplicate_dll(&plugins, relative.file_name().unwrap_or_default(), &target)?;
             let filename = relative.file_name().unwrap_or_default().to_string_lossy();
             if targets.keys().any(|other| {
                 other != &key
@@ -1182,6 +1190,7 @@ fn stage_archive(
                 relative,
                 staged,
                 existed: existing.is_some(),
+                remove: false,
             },
         );
     }
@@ -1221,32 +1230,62 @@ fn client_zip_has_standalone_mod(parts: &[&str], mods: &[Package]) -> bool {
     })
 }
 
-fn reject_duplicate_dll(directory: &Path, name: &std::ffi::OsStr, target: &Path) -> Result<()> {
-    if metadata_without_links(directory)?.is_none() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let info = entry.metadata()?;
-        if is_link(&info) {
-            continue;
-        }
-        if info.is_dir() {
-            reject_duplicate_dll(&entry.path(), name, target)?;
-        } else if entry
-            .file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&name.to_string_lossy())
-            && !entry
-                .path()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&target.to_string_lossy())
-        {
-            return Err(format!("A copy of {} already exists at {}. Move it outside BepInEx/plugins before using the managed package.",
-                name.to_string_lossy(), entry.path().display()).into());
+// Move conflicting plugin DLLs into the ordinary installation backup. Other files
+// in the original package directory (including user data) are left untouched.
+fn plan_duplicate_removals(
+    game: &Path,
+    targets: &BTreeMap<String, PathBuf>,
+    files: &mut BTreeMap<String, PlannedFile>,
+) -> Result<()> {
+    let mut names = BTreeMap::new();
+    for key in targets.keys() {
+        if key.starts_with("bepinex/plugins/") && key.ends_with(".dll") {
+            let name = key.rsplit('/').next().unwrap_or_default();
+            if names.insert(name.to_owned(), key).is_some() {
+                return Err(format!("Multiple packages contain plugin DLL {name}").into());
+            }
         }
     }
-    Ok(())
+    fn visit(
+        game: &Path,
+        directory: &Path,
+        names: &BTreeMap<String, &String>,
+        files: &mut BTreeMap<String, PlannedFile>,
+    ) -> Result<()> {
+        if metadata_without_links(directory)?.is_none() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let info = fs::symlink_metadata(entry.path())?;
+            if is_link(&info) {
+                continue;
+            }
+            if info.is_dir() {
+                visit(game, &entry.path(), names, files)?;
+            } else if info.is_file() {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if let Some(target) = names.get(&name) {
+                    let relative = entry.path().strip_prefix(game)?.to_path_buf();
+                    let key = path_key(&relative);
+                    if key.as_str() != target.as_str() {
+                        checked_target(game, &relative)?;
+                        files.insert(
+                            key,
+                            PlannedFile {
+                                relative,
+                                staged: PathBuf::new(),
+                                existed: true,
+                                remove: true,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    visit(game, &game.join("BepInEx/plugins"), &names, files)
 }
 
 fn checked_target(game: &Path, relative: &Path) -> Result<PathBuf> {
@@ -1306,15 +1345,26 @@ fn install_files(game: &Path, packages: &Path, files: &[PlannedFile]) -> Result<
         writeln!(
             record,
             "{} {}",
-            if file.existed { "backup" } else { "new" },
+            if file.remove {
+                "removed"
+            } else if file.existed {
+                "backup"
+            } else {
+                "new"
+            },
             file.relative.display()
         )?;
     }
     record.sync_all()?;
     let mut applied: Vec<&PlannedFile> = Vec::new();
     for file in files {
-        let result =
-            checked_target(game, &file.relative).and_then(|path| atomic_copy(&file.staged, &path));
+        let result = checked_target(game, &file.relative).and_then(|path| {
+            if file.remove {
+                Ok(fs::remove_file(path)?)
+            } else {
+                atomic_copy(&file.staged, &path)
+            }
+        });
         if let Err(error) = result {
             let mut rollback_errors = Vec::new();
             for previous in applied.into_iter().rev() {
@@ -1403,6 +1453,66 @@ fn verify_hash(archive: &Path, package: &Package) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_plugin_is_backed_up_and_removed_even_if_target_is_unchanged() {
+        let scratch = Scratch::new(&std::env::temp_dir(), "railang-duplicate-test").unwrap();
+        let game = scratch.0.join("game");
+        let packages = scratch.0.join("packages");
+        let target = PathBuf::from("BepInEx/plugins/WackyEpicMMOSystem/EpicMMOSystem.dll");
+        let old = PathBuf::from("BepInEx/plugins/WackyMole-WackyEpicMMOSystem/EpicMMOSystem.dll");
+        fs::create_dir_all(game.join(target.parent().unwrap())).unwrap();
+        fs::create_dir_all(game.join(old.parent().unwrap())).unwrap();
+        fs::write(game.join(&target), b"managed").unwrap();
+        fs::write(game.join(&old), b"old").unwrap();
+        fs::write(
+            game.join(old.parent().unwrap()).join("settings.json"),
+            b"settings",
+        )
+        .unwrap();
+        let targets = BTreeMap::from([(path_key(&target), target.clone())]);
+        let mut files = BTreeMap::new();
+        plan_duplicate_removals(&game, &targets, &mut files).unwrap();
+        let changes: Vec<_> = files.into_values().collect();
+        assert_eq!(changes.len(), 1);
+        let backup = install_files(&game, &packages, &changes).unwrap();
+        assert!(!game.join(&old).exists());
+        assert_eq!(fs::read(backup.join(&old)).unwrap(), b"old");
+        assert_eq!(fs::read(game.join(&target)).unwrap(), b"managed");
+        assert!(
+            game.join(old.parent().unwrap())
+                .join("settings.json")
+                .exists()
+        );
+        let mut again = BTreeMap::new();
+        plan_duplicate_removals(&game, &targets, &mut again).unwrap();
+        assert!(again.is_empty());
+    }
+
+    #[test]
+    fn duplicate_removal_is_rolled_back_if_install_fails() {
+        let scratch = Scratch::new(&std::env::temp_dir(), "railang-rollback-test").unwrap();
+        let game = scratch.0.join("game");
+        let old = PathBuf::from("BepInEx/plugins/old/mod.dll");
+        fs::create_dir_all(game.join(old.parent().unwrap())).unwrap();
+        fs::write(game.join(&old), b"old").unwrap();
+        let changes = vec![
+            PlannedFile {
+                relative: old.clone(),
+                staged: PathBuf::new(),
+                existed: true,
+                remove: true,
+            },
+            PlannedFile {
+                relative: PathBuf::from("BepInEx/plugins/new/mod.dll"),
+                staged: scratch.0.join("missing"),
+                existed: false,
+                remove: false,
+            },
+        ];
+        assert!(install_files(&game, &scratch.0.join("packages"), &changes).is_err());
+        assert_eq!(fs::read(game.join(old)).unwrap(), b"old");
+    }
 
     #[test]
     fn full_pack_armory_selection_preserves_only_its_subtree() {
