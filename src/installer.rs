@@ -88,6 +88,7 @@ struct Package {
     sha256: Option<String>,
     #[serde(default)]
     layout: Option<String>,
+    standalone_dll: Option<String>,
 }
 
 struct PlannedFile {
@@ -147,6 +148,16 @@ impl Installer {
         for package in profile.base_packages.iter().chain(&profile.mods) {
             validate_component(&package.folder)?;
             validate_component(&package.archive)?;
+            if let Some(dll) = &package.standalone_dll {
+                validate_component(dll)?;
+                if !dll.to_ascii_lowercase().ends_with(".dll") || package.sha256.is_none() {
+                    return Err(format!(
+                        "{} requires a standalone DLL name and SHA-256",
+                        package.name
+                    )
+                    .into());
+                }
+            }
             if package
                 .layout
                 .as_deref()
@@ -530,6 +541,7 @@ impl Installer {
                 &scratch.0,
                 &game,
                 Some(package),
+                &[],
                 &mut files,
                 &mut targets,
             )?;
@@ -548,6 +560,7 @@ impl Installer {
                             &scratch.0,
                             &game,
                             Some(package),
+                            &[],
                             &mut files,
                             &mut targets,
                         )?;
@@ -575,12 +588,21 @@ impl Installer {
             }
             if base.is_file() {
                 progress!("Reading base ZIP: {}", base.display());
-                stage_archive(&base, &scratch.0, &game, None, &mut files, &mut targets)?;
+                stage_archive(
+                    &base,
+                    &scratch.0,
+                    &game,
+                    None,
+                    &profile.mods,
+                    &mut files,
+                    &mut targets,
+                )?;
             }
         }
         for package in profile.mods.iter().filter(|_| selected.is_none()) {
             let prefix = format!("bepinex/plugins/{}/", package.folder.to_ascii_lowercase());
             if base.is_file()
+                && package.standalone_dll.is_none()
                 && targets
                     .keys()
                     .any(|target| target.starts_with(&prefix) && target.ends_with(".dll"))
@@ -598,6 +620,7 @@ impl Installer {
                         &scratch.0,
                         &game,
                         Some(package),
+                        &[],
                         &mut files,
                         &mut targets,
                     )?;
@@ -1041,6 +1064,7 @@ fn stage_archive(
     stage: &Path,
     game: &Path,
     package: Option<&Package>,
+    standalone_mods: &[Package],
     files: &mut BTreeMap<String, PlannedFile>,
     targets: &mut BTreeMap<String, PathBuf>,
 ) -> Result<()> {
@@ -1071,10 +1095,13 @@ fn stage_archive(
             relative.extend(&parts[3..]);
         }
         let key = path_key(&relative);
+        has_plugin |= relative.starts_with("BepInEx/plugins") && key.ends_with(".dll");
+        if client_zip_has_standalone_mod(&parts, standalone_mods) {
+            continue;
+        }
         if targets.insert(key.clone(), relative.clone()).is_some() {
             return Err(format!("Multiple ZIP entries target {}", relative.display()).into());
         }
-        has_plugin |= relative.starts_with("BepInEx/plugins") && key.ends_with(".dll");
         if let Some(required) = REQUIRED_LOADER_FILES
             .iter()
             .find(|name| Path::new(name) == relative)
@@ -1164,6 +1191,24 @@ fn stage_archive(
         .into());
     }
     Ok(())
+}
+
+fn client_zip_has_standalone_mod(parts: &[&str], mods: &[Package]) -> bool {
+    let [root, area, path @ ..] = parts else {
+        return false;
+    };
+    if !root.eq_ignore_ascii_case("BepInEx") || !area.eq_ignore_ascii_case("plugins") {
+        return false;
+    }
+    let Some(filename) = path.last() else {
+        return false;
+    };
+    mods.iter().any(|package| {
+        package.standalone_dll.as_deref().is_some_and(|dll| {
+            filename.eq_ignore_ascii_case(dll)
+                || (path.len() > 1 && path[0].eq_ignore_ascii_case(&package.folder))
+        })
+    })
 }
 
 fn reject_duplicate_dll(directory: &Path, name: &std::ffi::OsStr, target: &Path) -> Result<()> {
@@ -1440,6 +1485,7 @@ mod tests {
             url: None,
             sha256: None,
             layout: None,
+            standalone_dll: None,
         };
         assert_eq!(
             destination(&["CaptainSkillTree.dll"], Some(captain)).unwrap(),
@@ -1465,6 +1511,7 @@ mod tests {
             url: None,
             sha256: None,
             layout: Some("loader".into()),
+            standalone_dll: None,
         };
         assert_eq!(
             destination(
@@ -1519,6 +1566,7 @@ mod tests {
                 url: None,
                 sha256: None,
                 layout: None,
+                standalone_dll: None,
             };
             let parts = archive_components(archive_path).unwrap();
             assert_eq!(

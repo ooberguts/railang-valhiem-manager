@@ -61,11 +61,20 @@
       "sha256": "3a68c3852759643caabe0452e09f7d834ce2cd7e9cf3fbba1c65c10749649ee3"
     },
     {
-      "name": "Epic Loot 0.16.1",
+      "name": "Epic Loot 0.16.2",
       "folder": "EpicLoot",
-      "archive": "RandyKnapp-EpicLoot-0.16.1.zip",
-      "url": "https://thunderstore.io/package/download/RandyKnapp/EpicLoot/0.16.1/",
-      "sha256": "dc17bbb5bc1f2d7bd36c465635307fadacba0c696f74cc26ed83d94069d70c75"
+      "archive": "RandyKnapp-EpicLoot-0.16.2.zip",
+      "url": "https://thunderstore.io/package/download/RandyKnapp/EpicLoot/0.16.2/",
+      "sha256": "62e25f6d9b561e90b9553b9e37decf92ec54cff7f13761d2001cd46fd392a94e",
+      "standalone_dll": "EpicLoot.dll"
+    },
+    {
+      "name": "Quick Stack Store Sort Trash Restock 1.4.16",
+      "folder": "QuickStackStore",
+      "archive": "Goldenrevolver-Quick_Stack_Store_Sort_Trash_Restock-1.4.16.zip",
+      "url": "https://thunderstore.io/package/download/Goldenrevolver/Quick_Stack_Store_Sort_Trash_Restock/1.4.16/",
+      "sha256": "4c1dfd872972783f3eb63384ca889b51fdd75836e679a4fac1de80e097f86538",
+      "standalone_dll": "QuickStackStore.dll"
     },
     {
       "name": "Warfare 1.9.6",

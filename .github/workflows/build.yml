@@ -80,6 +80,7 @@ jobs:
             'BepInEx/plugins/JsonDotNET/Newtonsoft.Json.dll',
             'BepInEx/plugins/CaptainSkillTree/CaptainSkillTree.dll',
             'BepInEx/plugins/EpicLoot/EpicLoot.dll',
+            'BepInEx/plugins/QuickStackStore/QuickStackStore.dll',
             'BepInEx/plugins/Warfare/Warfare.dll',
             'BepInEx/plugins/Wizardry/Wizardry.dll',
             'BepInEx/config/TherzieTranslations/Warfare/Warfare.English-LatestUpToDate.yml',
@@ -110,8 +111,14 @@ jobs:
           }
           $status = & $manager check --game $fixture --packages $cache
           if ($LASTEXITCODE -ne 0) { $status; exit $LASTEXITCODE }
-          if (($status | Out-String) -notmatch 'Warfare: installed 1\.9\.6 \(verified package\); target 1\.9\.6') {
-            throw 'The installed Warfare version was not reported'
+          foreach ($expected in @(
+            'Warfare: installed 1.9.6 (verified package); target 1.9.6',
+            'Epic Loot: installed 0.16.2 (verified package); target 0.16.2',
+            'Quick Stack Store Sort Trash Restock: installed 1.4.16 (verified package); target 1.4.16'
+          )) {
+            if (!(($status | Out-String).Contains($expected))) {
+              throw "The manager did not report: $expected"
+            }
           }
       - name: Upload executable
         uses: actions/upload-artifact@v6

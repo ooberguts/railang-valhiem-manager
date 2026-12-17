@@ -19,7 +19,7 @@ The Mac app supports the Steam edition of Valheim. The build is ad hoc signed, s
 2. Compare **Installed** and **Target**. Choose **Install / update all** to apply the server profile, or select a mod and choose **Install / update selected** to change just that package.
 3. With Steam running and signed in, choose **Play modded** to start with BepInEx or **Play vanilla** to start without loading mods.
 
-The manager downloads pinned packages from Thunderstore and verifies each archive against its SHA-256 in the [default profile](profile.json). To install from the original Fimbulsaga client ZIP, select it in the manager and choose **Install / update all**. On Mac, the manager obtains the native BepInEx loader from the pinned BepInEx package.
+The manager downloads pinned packages from Thunderstore and verifies each archive against its SHA-256 in the [default profile](profile.json). To install from the original Fimbulsaga client ZIP, select it in the manager and choose **Install / update all**. Epic Loot and Quick Stack always use their pinned standalone archives. On Mac, the manager obtains the native BepInEx loader from the pinned BepInEx package.
 
 **Installed** shows a version when the manager can verify the package files or find a match in the last BepInEx startup log. **Packages folder** opens the cache and backups.
 
@@ -36,7 +36,8 @@ The manager downloads pinned packages from Thunderstore and verifies each archiv
 | WackyEpicMMOSystem | 1.9.78 |
 | JsonDotNET | 13.0.4 |
 | Captain SkillTree | 3.0.255 |
-| Epic Loot | 0.16.1 |
+| Epic Loot | 0.16.2 |
+| Quick Stack Store Sort Trash Restock | 1.4.16 |
 | Warfare | 1.9.6 |
 | Wizardry | 1.2.3 |
 

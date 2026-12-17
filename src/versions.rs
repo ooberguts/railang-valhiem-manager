@@ -97,6 +97,11 @@ fn identity(folder: &str) -> Option<(&'static str, &'static str, &'static str)> 
             "CaptainSkillTree.dll",
         )),
         "epicloot" => Some(("Epic Loot", "randyknapp.mods.epicloot", "EpicLoot.dll")),
+        "quickstackstore" => Some((
+            "Quick Stack - Store - Sort - Trash - Restock",
+            "goldenrevolver.quick_stack_store",
+            "QuickStackStore.dll",
+        )),
         "betterarchery" => Some((
             "Better Archery",
             "ishid4.mods.betterarchery",
