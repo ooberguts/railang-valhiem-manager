@@ -1,0 +1,43 @@
+name: Verify published Windows update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Upgrade a clean v0.2.2 copy and verify the installed executable
+        shell: pwsh
+        run: |
+          $name = 'railang-valhiem-manager.exe'
+          $manager = Join-Path $env:RUNNER_TEMP $name
+          $latest = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/latest"
+          $asset = $latest.assets | Where-Object name -eq $name
+          if (!$asset.digest -or $latest.tag_name -eq 'v0.2.2') { throw 'Expected a newer Windows release' }
+
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.2/$name" -OutFile $manager
+          if ((Get-FileHash $manager).Hash -ne '820310757108b58cc0a6750f1572f262c1545c43698a2e511bcaea24b56c259f') {
+            throw 'Unexpected v0.2.2 executable'
+          }
+          # Wait for the updater helper as well as the manager it replaces.
+          $log = Join-Path $env:RUNNER_TEMP 'update-output.txt'
+          $update = Start-Process -FilePath $manager -ArgumentList update -PassThru -Wait -RedirectStandardOutput $log
+          Get-Content -LiteralPath $log
+          if ($update.ExitCode -ne 0) { throw "Updater exited with code $($update.ExitCode)" }
+          Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'railang-update.log')
+          if ("sha256:$((Get-FileHash $manager).Hash)" -ne $asset.digest) {
+            throw 'Installed EXE does not match the latest release'
+          }
+          Write-Host "Verified upgrade from v0.2.2 to $($latest.tag_name)"
+      - name: Verify installation and duplicate recovery with the updated app
+        shell: pwsh
+        run: |
+          ./scripts/verify-windows-install.ps1 -Manager (Join-Path $env:RUNNER_TEMP 'railang-valhiem-manager.exe')

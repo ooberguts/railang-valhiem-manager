@@ -91,3 +91,5 @@ Use `install` to apply the full profile, `update` to update the manager from the
 Set `RAILANG_GITHUB_REPOSITORY=OWNER/REPO` at build time to select the GitHub release source. GitHub Actions sets this automatically.
 
 To publish a release, update the app version in `Cargo.toml` and `Cargo.lock`, commit the change, and push a matching `vMAJOR.MINOR.PATCH` tag. The workflow tests both builds and publishes them together.
+
+After publication, run **Verify published Windows update** from GitHub Actions to upgrade a clean v0.2.2 copy, compare the installed EXE with the latest release digest, and test mod installation and duplicate recovery in a temporary game folder.
