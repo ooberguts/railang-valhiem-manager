@@ -21,7 +21,7 @@ The Mac app supports the Steam edition of Valheim. The build is ad hoc signed, s
 
 The manager downloads pinned packages from Thunderstore and verifies each archive against its SHA-256 in the [default profile](profile.json). To install from the original Fimbulsaga client ZIP, select it in the manager and choose **Install / update all**. Epic Loot and Quick Stack always use their pinned standalone archives. On Mac, the manager obtains the native BepInEx loader from the pinned BepInEx package.
 
-**Profile status** shows the percentage of packages matching their target versions. Select a mod to see its version source and available ZIPs. **Packages** opens the cache and backups.
+**Profile status** shows the percentage of packages matching their target versions. Select a mod to see its version source and available ZIPs. **Packages** opens the cache and backups. When installing a package, the manager moves matching plugin DLLs from other folders into an installation backup to prevent duplicate loading. Other files in those folders are left in place; the backup contains the original DLL paths and a change record.
 
 <details>
 <summary>Packages in the default Fimbulsaga profile</summary>
