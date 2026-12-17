@@ -39,17 +39,21 @@ jobs:
         shell: pwsh
         run: |
           $manager = (Resolve-Path 'target/release/railang-valhiem-manager.exe').Path
+          $startup = [Diagnostics.Stopwatch]::StartNew()
           $gui = Start-Process -FilePath $manager -PassThru
           try {
-            $null = $gui.WaitForInputIdle(15000)
-            for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            # WebView2 can still be starting after the host window becomes idle.
+            # Wait for the first profile scan, including on a cold runner.
+            while ($startup.Elapsed.TotalSeconds -lt 60) {
               $gui.Refresh()
+              if ($gui.HasExited) { throw "Dashboard exited during startup with code $($gui.ExitCode)" }
               if ($gui.MainWindowTitle -eq 'Railang Valhiem Manager') { break }
               Start-Sleep -Milliseconds 250
             }
             if ($gui.MainWindowTitle -ne 'Railang Valhiem Manager') {
-              throw "Dashboard did not load. Window title was '$($gui.MainWindowTitle)'"
+              throw "Dashboard did not load within 60 seconds. Window title was '$($gui.MainWindowTitle)'"
             }
+            Write-Host "Dashboard ready in $($startup.ElapsedMilliseconds) ms"
             if (!$gui.CloseMainWindow()) { throw 'Could not send a close request' }
             if (!$gui.WaitForExit(10000)) { throw 'Timed out closing the dashboard' }
             if ($gui.ExitCode -ne 0) { throw "Dashboard exited with code $($gui.ExitCode)" }
@@ -99,6 +103,25 @@ jobs:
           $second
           if (($second | Out-String) -notmatch 'The available files are already in place\.') {
             throw 'The repeated offline install was expected to leave package files in place'
+          }
+          # Reproduce a pre-existing Thunderstore copy alongside the managed DLL.
+          $legacy = 'BepInEx/plugins/WackyMole-WackyEpicMMOSystem'
+          $duplicate = Join-Path $fixture "$legacy/EpicMMOSystem.dll"
+          $settings = Join-Path $fixture "$legacy/settings.json"
+          $managed = Join-Path $fixture 'BepInEx/plugins/WackyEpicMMOSystem/EpicMMOSystem.dll'
+          $before = (Get-FileHash -LiteralPath $managed).Hash
+          New-Item -ItemType Directory -Path (Join-Path $fixture $legacy) | Out-Null
+          Set-Content -LiteralPath $duplicate -Value 'old plugin'
+          Set-Content -LiteralPath $settings -Value '{}'
+          $repair = & $manager install --mod WackyEpicMMOSystem --offline --game $fixture --packages $cache
+          if ($LASTEXITCODE -ne 0) { $repair; exit $LASTEXITCODE }
+          $repair
+          $saved = @(Get-ChildItem -Path "$cache/backups/*/$legacy/EpicMMOSystem.dll" -File)
+          if ((Test-Path -LiteralPath $duplicate) -or $saved.Count -ne 1 -or
+              (Get-Content -LiteralPath $saved[0].FullName) -ne 'old plugin' -or
+              (Get-Content -LiteralPath $settings) -ne '{}' -or
+              (Get-FileHash -LiteralPath $managed).Hash -ne $before) {
+            throw 'Duplicate cleanup must back up only the old plugin and preserve settings and the managed DLL'
           }
           $warfare = Join-Path $fixture 'BepInEx/plugins/Warfare/Warfare.dll'
           $wizardry = Join-Path $fixture 'BepInEx/plugins/Wizardry/Wizardry.dll'
