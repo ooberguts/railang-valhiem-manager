@@ -151,7 +151,9 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-15
+    # The arm64 queue has timed out before starting. The package script builds
+    # and verifies both slices on either host architecture.
+    runs-on: macos-15-intel
     env:
       RAILANG_GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
