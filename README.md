@@ -9,19 +9,19 @@
 | Platform | Latest download | Setup |
 | --- | --- | --- |
 | macOS 12 or later · Apple Silicon and Intel | [Download the Mac ZIP](https://github.com/ooberguts/railang-valhiem-manager/releases/latest/download/railang-valhiem-manager-macos-universal.zip) | Unzip it and move **Railang Valhiem Manager.app** to Applications or another writable folder. |
-| Windows · x64 | [Download the Windows EXE](https://github.com/ooberguts/railang-valhiem-manager/releases/latest/download/railang-valhiem-manager.exe) | Save and run the executable from a writable folder. |
+| Windows · x64 | [Download the Windows EXE](https://github.com/ooberguts/railang-valhiem-manager/releases/latest/download/railang-valhiem-manager.exe) | Save and run the executable from a writable folder. The dashboard uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
 The Mac app supports the Steam edition of Valheim. The build is ad hoc signed, so macOS may ask you to approve it on first launch. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
 
 ## Install and play
 
-1. Close Valheim and open the manager. Confirm the game folder or use **Browse** to select the folder containing `valheim.app` on Mac or `valheim.exe` on Windows. On Mac, the manager looks in Steam’s default and additional libraries.
+1. Close Valheim and open the manager. In **Installation**, confirm the game folder or use the folder icon to select the folder containing `valheim.app` on Mac or `valheim.exe` on Windows. On Mac, the manager looks in Steam’s default and additional libraries.
 2. Compare **Installed** and **Target**. Choose **Install / update all** to apply the server profile, or select a mod and choose **Install / update selected** to change just that package.
 3. With Steam running and signed in, choose **Play modded** to start with BepInEx or **Play vanilla** to start without loading mods.
 
 The manager downloads pinned packages from Thunderstore and verifies each archive against its SHA-256 in the [default profile](profile.json). To install from the original Fimbulsaga client ZIP, select it in the manager and choose **Install / update all**. Epic Loot and Quick Stack always use their pinned standalone archives. On Mac, the manager obtains the native BepInEx loader from the pinned BepInEx package.
 
-**Installed** shows a version when the manager can verify the package files or find a match in the last BepInEx startup log. **Packages folder** opens the cache and backups.
+**Profile status** shows the percentage of packages matching their target versions. Select a mod to see its version source and available ZIPs. **Packages** opens the cache and backups.
 
 <details>
 <summary>Packages in the default Fimbulsaga profile</summary>

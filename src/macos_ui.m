@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
 #import <Security/Security.h>
 
 typedef void (*RailangProgress)(void *, const char *);
@@ -24,134 +25,37 @@ static NSStackView *Stack(NSArray<NSView *> *views, NSUserInterfaceLayoutOrienta
     return stack;
 }
 
-@interface Manager : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate>
+@interface Manager : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property NSWindow *window;
-@property NSTextField *game;
-@property NSTextField *base;
-@property NSTextField *loader;
-@property NSTextField *status;
-@property NSTableView *table;
-@property NSButton *selected;
-@property NSButton *armory;
-@property NSProgressIndicator *progress;
-@property NSMutableArray<NSControl *> *controls;
-@property NSArray<NSDictionary *> *rows;
+@property WKWebView *view;
 @property BOOL busy;
+- (void)send:(NSDictionary *)result;
+- (void)servers:(id)sender;
+- (void)characters:(id)sender;
 @end
 
 static void Report(void *context, const char *line) {
     Manager *manager = (__bridge Manager *)context;
     NSString *message = [NSString stringWithUTF8String:line];
-    dispatch_async(dispatch_get_main_queue(), ^{ manager.status.stringValue = message; });
+    dispatch_async(dispatch_get_main_queue(), ^{ [manager send:@{@"progress": message}]; });
 }
 
 @implementation Manager
-- (NSButton *)button:(NSString *)title action:(SEL)action {
-    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
-    [self.controls addObject:button];
-    return button;
-}
-
-- (NSStackView *)pathRow:(NSString *)title field:(NSTextField *)field action:(SEL)action {
-    NSTextField *label = [NSTextField labelWithString:title];
-    [label.widthAnchor constraintEqualToConstant:72].active = YES;
-    [field setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    return Stack(@[label, field, [self button:@"Browse…" action:action]], NSUserInterfaceLayoutOrientationHorizontal);
-}
-
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
-    self.controls = [NSMutableArray array];
-    self.rows = @[];
-    NSDictionary *defaults = Request(@"defaults", @"", @"", @"", NULL, NULL);
-    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 835, 610)
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1160, 800)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     self.window.title = @"Railang Valhiem Manager";
-    self.window.minSize = NSMakeSize(775, 500);
+    self.window.minSize = NSMakeSize(520, 500);
     self.window.delegate = self;
+    WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+    [configuration.userContentController addScriptMessageHandler:self name:@"railang"];
+    self.view = [[WKWebView alloc] initWithFrame:self.window.contentView.bounds configuration:configuration];
+    self.view.navigationDelegate = self;
+    self.window.contentView = self.view;
+    [self.view loadHTMLString:Request(@"html", @"", @"", @"", NULL, NULL)[@"html"] baseURL:nil];
 
-    NSTextField *heading = [NSTextField labelWithString:@"Fimbulsaga Mod Manager"];
-    heading.font = [NSFont systemFontOfSize:26 weight:NSFontWeightSemibold];
-    NSTextField *version = [NSTextField labelWithString:[NSString stringWithFormat:@"v%@", defaults[@"version"] ?: @""]];
-    version.textColor = NSColor.secondaryLabelColor;
-    NSStackView *title = Stack(@[heading, version], NSUserInterfaceLayoutOrientationHorizontal);
-
-    self.game = [NSTextField textFieldWithString:defaults[@"game"] ?: @""];
-    self.base = [NSTextField textFieldWithString:@""];
-    self.game.delegate = self;
-    self.base.delegate = self;
-    self.base.placeholderString = @"Optional client ZIP";
-    [self.controls addObjectsFromArray:@[self.game, self.base]];
-    NSStackView *gameRow = [self pathRow:@"Valheim" field:self.game action:@selector(browseGame:)];
-    NSStackView *baseRow = [self pathRow:@"Client ZIP" field:self.base action:@selector(browseBase:)];
-    self.loader = [NSTextField labelWithString:@""];
-    self.loader.textColor = NSColor.secondaryLabelColor;
-    self.loader.lineBreakMode = NSLineBreakByTruncatingMiddle;
-
-    self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
-    self.table.usesAlternatingRowBackgroundColors = YES;
-    self.table.style = NSTableViewStyleInset;
-    self.table.rowHeight = 23;
-    self.table.delegate = self;
-    self.table.dataSource = self;
-    NSArray<NSArray *> *columns = @[
-        @[@"name", @"Mod", @190], @[@"installed", @"Installed", @180],
-        @[@"target", @"Target", @88], @[@"source", @"Source", @235]
-    ];
-    for (NSArray *definition in columns) {
-        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:definition[0]];
-        column.title = definition[1];
-        column.width = [definition[2] doubleValue];
-        [self.table addTableColumn:column];
-    }
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    scroll.hasVerticalScroller = YES;
-    scroll.hasHorizontalScroller = YES;
-    scroll.borderType = NSBezelBorder;
-    scroll.documentView = self.table;
-    [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:145].active = YES;
-
-    NSButton *install = [self button:@"Install / update all" action:@selector(install:)];
-    install.bezelColor = NSColor.controlAccentColor;
-    self.selected = [self button:@"Install / update selected" action:@selector(installSelected:)];
-    self.armory = [self button:@"Import Armory ZIP…" action:@selector(importArmory:)];
-    self.armory.hidden = YES;
-    NSStackView *installActions = Stack(@[install, self.selected, [self button:@"Refresh" action:@selector(refresh:)],
-        self.armory], NSUserInterfaceLayoutOrientationHorizontal);
-    NSStackView *appActions = Stack(@[[self button:@"Play modded" action:@selector(playModded:)],
-        [self button:@"Play vanilla" action:@selector(playVanilla:)],
-        [self button:@"Packages folder" action:@selector(packages:)],
-        [self button:@"Update app" action:@selector(update:)]], NSUserInterfaceLayoutOrientationHorizontal);
-
-    NSStackView *extraActions = Stack(@[[self button:@"Servers…" action:@selector(servers:)],
-        [self button:@"Local characters…" action:@selector(characters:)]], NSUserInterfaceLayoutOrientationHorizontal);
-
-    self.progress = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
-    self.progress.style = NSProgressIndicatorStyleSpinning;
-    self.progress.displayedWhenStopped = NO;
-    self.progress.controlSize = NSControlSizeSmall;
-    self.status = [NSTextField labelWithString:@""];
-    self.status.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSStackView *status = Stack(@[self.progress, self.status], NSUserInterfaceLayoutOrientationHorizontal);
-
-    NSStackView *layout = Stack(@[title, gameRow, baseRow, self.loader, scroll, installActions,
-        appActions, extraActions, status], NSUserInterfaceLayoutOrientationVertical);
-    layout.translatesAutoresizingMaskIntoConstraints = NO;
-    NSView *content = self.window.contentView;
-    [content addSubview:layout];
-    [NSLayoutConstraint activateConstraints:@[
-        [layout.topAnchor constraintEqualToAnchor:content.topAnchor constant:20],
-        [layout.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-20],
-        [layout.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:22],
-        [layout.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-22],
-        [gameRow.widthAnchor constraintEqualToAnchor:layout.widthAnchor],
-        [baseRow.widthAnchor constraintEqualToAnchor:layout.widthAnchor],
-        [self.loader.widthAnchor constraintEqualToAnchor:layout.widthAnchor],
-        [scroll.widthAnchor constraintEqualToAnchor:layout.widthAnchor],
-        [status.widthAnchor constraintEqualToAnchor:layout.widthAnchor],
-    ]];
     NSMenu *menu = [[NSMenu alloc] init];
     NSMenuItem *appItem = [[NSMenuItem alloc] init];
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:self.window.title];
@@ -171,121 +75,68 @@ static void Report(void *context, const char *line) {
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
-    [self refresh:nil];
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    (void)tableView;
-    return (NSInteger)self.rows.count;
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    (void)webView;
+    BOOL local = [action.request.URL.absoluteString isEqualToString:@"about:blank"];
+    decisionHandler(local ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
-- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    (void)tableView;
-    NSString *value = self.rows[(NSUInteger)row][column.identifier];
-    NSTextField *field = [NSTextField labelWithString:value ?: @""];
-    field.lineBreakMode = NSLineBreakByTruncatingTail;
-    field.toolTip = value;
-    return field;
+- (void)send:(NSDictionary *)result {
+    [self.view callAsyncJavaScript:@"window.receive(result)" arguments:@{@"result":result}
+        inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
 
-- (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    (void)notification;
-    [self updateSelection];
-}
-
-- (void)updateSelection {
-    self.selected.enabled = !self.busy && self.table.selectedRow >= 0;
-}
-
-- (void)showSnapshot:(NSDictionary *)snapshot {
-    self.rows = snapshot[@"rows"] ?: @[];
-    self.loader.stringValue = snapshot[@"error"] ?: [NSString stringWithFormat:@"BepInEx %@  ·  %@",
-        [snapshot[@"loader"] boolValue] ? @"present" : @"missing", snapshot[@"base"]];
-    self.loader.toolTip = self.loader.stringValue;
-    self.armory.hidden = [self.rows indexOfObjectPassingTest:^BOOL(NSDictionary *row, NSUInteger i, BOOL *stop) {
-        (void)i;
-        (void)stop;
-        return [row[@"key"] caseInsensitiveCompare:@"FimbulArmory"] == NSOrderedSame;
-    }] == NSNotFound;
-    [self.table reloadData];
-    [self updateSelection];
-}
-
-- (void)setWorking:(BOOL)working {
-    self.busy = working;
-    for (NSControl *control in self.controls) control.enabled = !working;
-    self.table.enabled = !working;
-    [self updateSelection];
-    if (working) [self.progress startAnimation:nil];
-    else [self.progress stopAnimation:nil];
-}
-
-- (void)start:(NSString *)action key:(NSString *)key refresh:(BOOL)refresh {
-    if (self.busy) return;
-    [self.window makeFirstResponder:nil];
-    NSString *game = self.game.stringValue;
-    NSString *base = self.base.stringValue;
-    [self setWorking:YES];
-    self.status.stringValue = @"Working…";
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    (void)controller;
+    if (self.busy || !message.frameInfo.isMainFrame || ![message.body isKindOfClass:NSString.class]) return;
+    NSData *data = [message.body dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![payload isKindOfClass:NSDictionary.class]) return;
+    for (NSString *field in @[@"action", @"game", @"base", @"key"]) {
+        if (![payload[field] isKindOfClass:NSString.class]) return;
+    }
+    NSString *action = payload[@"action"];
+    self.busy = YES;
+    if ([action isEqualToString:@"servers"] || [action isEqualToString:@"characters"]) {
+        if ([action isEqualToString:@"servers"]) [self servers:nil];
+        else [self characters:nil];
+        self.busy = NO;
+        [self send:@{}];
+        return;
+    }
+    if ([action hasPrefix:@"browse"]) {
+        BOOL folder = [action isEqualToString:@"browseGame"];
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseDirectories = folder;
+        panel.canChooseFiles = !folder;
+        panel.treatsFilePackagesAsDirectories = folder;
+        [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+            self.busy = NO;
+            [self send:response == NSModalResponseOK ? @{@"path":panel.URL.path} : @{}];
+        }];
+        return;
+    }
+    // Character files are handled only by the native file picker and confirmation dialog.
+    if (![@[@"defaults", @"snapshot", @"install", @"selected", @"import", @"packages", @"releases",
+             @"update", @"modded", @"vanilla"] containsObject:action]) {
+        self.busy = NO;
+        [self send:@{@"error":@"Unknown action"}];
+        return;
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSDictionary *result = Request(action, game, base, key, Report, (__bridge void *)self);
-        BOOL isSnapshot = [action isEqualToString:@"snapshot"];
-        NSDictionary *snapshot = isSnapshot ? result
-            : (refresh ? Request(@"snapshot", game, base, @"", NULL, NULL) : nil);
+        NSDictionary *result = Request(action, payload[@"game"], payload[@"base"], payload[@"key"],
+                                        Report, (__bridge void *)self);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self setWorking:NO];
-            if ([result[@"restart"] boolValue]) {
-                [NSApp terminate:nil];
-                return;
-            }
-            if (snapshot) [self showSnapshot:snapshot];
-            NSString *error = isSnapshot ? nil : result[@"error"];
-            if (error) {
-                self.status.stringValue = error;
-                NSAlert *alert = [[NSAlert alloc] init];
-                alert.messageText = @"Could not complete the action";
-                alert.informativeText = error;
-                [alert beginSheetModalForWindow:self.window completionHandler:nil];
-            } else if ([self.status.stringValue isEqualToString:@"Working…"]) {
-                self.status.stringValue = @"";
-            }
+            self.busy = NO;
+            if ([result[@"restart"] boolValue]) [NSApp terminate:nil];
+            else [self send:result];
         });
     });
 }
 
-- (void)chooseFolder:(BOOL)folder completion:(void (^)(NSString *))completion {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseDirectories = folder;
-    panel.canChooseFiles = !folder;
-    panel.treatsFilePackagesAsDirectories = folder;
-    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-        if (response == NSModalResponseOK) completion(panel.URL.path);
-    }];
-}
-
-- (void)browseGame:(id)sender {
-    (void)sender;
-    [self chooseFolder:YES completion:^(NSString *path) { self.game.stringValue = path; [self refresh:nil]; }];
-}
-- (void)browseBase:(id)sender {
-    (void)sender;
-    [self chooseFolder:NO completion:^(NSString *path) { self.base.stringValue = path; [self refresh:nil]; }];
-}
-- (void)importArmory:(id)sender {
-    (void)sender;
-    [self chooseFolder:NO completion:^(NSString *path) { [self start:@"import" key:path refresh:YES]; }];
-}
-- (void)refresh:(id)sender { (void)sender; [self start:@"snapshot" key:@"" refresh:YES]; }
-- (void)install:(id)sender { (void)sender; [self start:@"install" key:@"" refresh:YES]; }
-- (void)installSelected:(id)sender {
-    (void)sender;
-    NSInteger row = self.table.selectedRow;
-    if (row >= 0) [self start:@"selected" key:self.rows[(NSUInteger)row][@"key"] refresh:YES];
-}
-- (void)packages:(id)sender { (void)sender; [self start:@"packages" key:@"" refresh:NO]; }
-- (void)update:(id)sender { (void)sender; [self start:@"update" key:@"" refresh:NO]; }
-- (void)playModded:(id)sender { (void)sender; [self start:@"modded" key:@"" refresh:NO]; }
-- (void)playVanilla:(id)sender { (void)sender; [self start:@"vanilla" key:@"" refresh:NO]; }
 // Server details are stored locally; secrets are kept separately in the login Keychain.
 - (NSMutableDictionary *)keychainQuery:(NSString *)identifier {
     return [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
@@ -368,7 +219,7 @@ static void Report(void *context, const char *line) {
             if (!value) { [self message:@"Keychain unavailable" detail:@"Could not read the stored password."]; continue; }
             if (!value.length) { [self message:@"Nothing to copy" detail:@"No password is stored for this server."]; continue; }
             NSPasteboard *pasteboard = NSPasteboard.generalPasteboard; [pasteboard clearContents]; [pasteboard setString:value forType:NSPasteboardTypeString];
-            self.status.stringValue = @"Copied. Paste into Valheim."; break;
+            [self send:@{@"progress":@"Copied. Paste into Valheim."}]; break;
         } else if (response == NSAlertFirstButtonReturn + 4) {
             if (![self savePassword:@"" identifier:server[@"id"]]) { [self message:@"Could not delete server" detail:@"Keychain could not remove its password."]; continue; }
             [list removeObjectAtIndex:(NSUInteger)index]; [NSUserDefaults.standardUserDefaults setObject:list forKey:@"savedServers"];

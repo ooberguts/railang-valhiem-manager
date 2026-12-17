@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod characters;
+mod dashboard;
 #[cfg(windows)]
 mod gui;
 mod installer;

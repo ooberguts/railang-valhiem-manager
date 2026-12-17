@@ -1,9 +1,9 @@
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::installer::{Installer, Result};
+use crate::installer::Result;
 
 type Progress = extern "C" fn(*mut c_void, *const c_char);
 
@@ -59,29 +59,8 @@ fn request(
     key: &str,
     report: &mut dyn FnMut(String),
 ) -> Result<Value> {
-    let mut installer = Installer::defaults()?;
-    if action == "defaults" {
-        return Ok(json!({ "game": installer.game, "version": env!("CARGO_PKG_VERSION") }));
-    }
-    installer.game = PathBuf::from(game);
-    installer.base = PathBuf::from(base);
     match action {
-        "snapshot" => {
-            let snapshot = installer.snapshot()?;
-            let rows: Vec<_> = snapshot
-                .rows
-                .into_iter()
-                .map(|row| {
-                    json!({
-                        "key": row.key, "name": row.name, "installed": row.installed,
-                        "target": row.target, "source": row.source
-                    })
-                })
-                .collect();
-            return Ok(
-                json!({ "base": snapshot.base, "loader": snapshot.loader_present, "rows": rows }),
-            );
-        }
+        "html" => return Ok(json!({ "html": crate::dashboard::html() })),
         "character-name" => {
             return Ok(json!({ "name": crate::characters::name(Path::new(key))? }));
         }
@@ -97,29 +76,6 @@ fn request(
             )?;
             return Ok(json!({ "backup": backup }));
         }
-        "install" => installer.install_with(report)?,
-        "selected" => installer.install_selected_with(key, report)?,
-        "import" => {
-            crate::import_armory_zip(&installer, Path::new(key))?;
-            report("Armory ZIP imported. Install Armory to apply it.".into());
-        }
-        "packages" => installer.open_packages()?,
-        "update" => {
-            return Ok(json!({ "restart": crate::update::check_and_apply_with(true, report)? }));
-        }
-        "modded" | "vanilla" => {
-            let modded = action == "modded";
-            crate::macos::launch(&installer.game_directory()?, modded)?;
-            report(
-                if modded {
-                    "Starting Valheim with BepInEx."
-                } else {
-                    "Starting vanilla Valheim."
-                }
-                .into(),
-            );
-        }
-        _ => return Err("Unknown manager action".into()),
+        _ => return crate::dashboard::request(action, game, base, key, report),
     }
-    Ok(json!({}))
 }

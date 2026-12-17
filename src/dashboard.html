@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Railang Valhiem Manager</title>
+<style>/* styles */</style>
+</head>
+<body>
+<header>
+  <div class="brand"><!-- logo --><strong>Railang</strong></div>
+  <span id="version" title="Installed app version"></span>
+  <span class="product">Valheim Mod Manager</span>
+  <nav>
+    <button data-action="servers" hidden><i data-icon="server"></i>Servers</button>
+    <button data-action="characters" hidden><i data-icon="user"></i>Local characters</button>
+    <button data-action="packages"><i data-icon="package"></i>Packages</button>
+    <button data-action="update" class="outline"><i data-icon="download"></i>Update app</button>
+  </nav>
+</header>
+<section class="hero">
+  <img src="data:image/jpeg;base64,LONGSHIP_IMAGE" alt="">
+  <div>
+    <div class="eyebrow"><i data-icon="layers"></i>Server profile</div>
+    <h1>Fimbulsaga</h1>
+    <div class="buttons">
+      <button class="black" data-action="modded"><i data-icon="play"></i>Play modded</button>
+      <button class="outline" data-action="vanilla">Play vanilla</button>
+    </div>
+  </div>
+</section>
+<main>
+  <section class="library">
+    <div class="toolbar">
+      <h2>Mod library</h2><span id="total"></span>
+      <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Search mods" aria-label="Search mods"></label>
+      <button class="round outline" data-action="snapshot" title="Check mods" aria-label="Check mods"><i data-icon="refresh"></i></button>
+    </div>
+    <div class="table" tabindex="0" aria-label="Profile packages">
+      <div class="columns headings"><span>Mod</span><span>Installed</span><span>Target</span><span>Source</span></div>
+      <div id="rows"></div>
+      <div id="empty">Checking mods…</div>
+    </div>
+    <div class="selection" hidden>
+      <button id="deselect" class="round" title="Clear selection" aria-label="Clear selection"><i data-icon="close"></i></button>
+      <div><strong id="chosen"></strong><small id="details"></small></div>
+      <button data-action="selected" class="black">Install / update selected</button>
+    </div>
+  </section>
+  <aside>
+    <section class="overview">
+      <h2>Profile status</h2>
+      <div class="summary">
+        <div id="ring" aria-hidden="true"><strong id="percent">–</strong></div>
+        <div class="legend">
+          <div><span>Up to date</span><b id="current">–</b></div>
+          <div><span>Update needed</span><b id="outdated">–</b></div>
+          <div><span>Missing</span><b id="missing">–</b></div>
+          <div><span id="otherLabel">Unchecked</span><b id="other">–</b></div>
+        </div>
+      </div>
+      <button class="red" data-action="install"><i data-icon="download"></i>Install / update all</button>
+    </section>
+    <section class="setup">
+      <h2>Installation</h2>
+      <label for="game">Game folder</label>
+      <div class="path">
+        <input id="game" placeholder="Choose Valheim" spellcheck="false">
+        <button class="round" data-action="browseGame" title="Browse for Valheim" aria-label="Browse for Valheim"><i data-icon="folder"></i></button>
+      </div>
+      <label for="base">Client ZIP <span>Optional</span></label>
+      <div class="path">
+        <input id="base" placeholder="Use default packages" spellcheck="false">
+        <button class="round" data-action="browseBase" title="Browse for a client ZIP" aria-label="Browse for a client ZIP"><i data-icon="folder"></i></button>
+      </div>
+      <button data-action="browseArmory" class="outline" hidden>Import Armory ZIP</button>
+      <div class="loader"><i data-icon="layers"></i>BepInEx loader <strong id="loader">Checking…</strong></div>
+    </section>
+  </aside>
+</main>
+<footer>
+  <span id="status" role="status" aria-live="polite">Opening profile…</span>
+  <button data-action="releases">GitHub releases <i data-icon="external"></i></button>
+</footer>
+<script>/* script */</script>
+</body>
+</html>

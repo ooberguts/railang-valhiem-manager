@@ -42,7 +42,7 @@ jobs:
           $gui = Start-Process -FilePath $manager -PassThru
           try {
             $null = $gui.WaitForInputIdle(15000)
-            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            for ($attempt = 0; $attempt -lt 60; $attempt++) {
               $gui.Refresh()
               if ($gui.MainWindowTitle -eq 'Railang Valhiem Manager') { break }
               Start-Sleep -Milliseconds 250

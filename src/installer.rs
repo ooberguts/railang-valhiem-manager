@@ -389,11 +389,17 @@ impl Installer {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> {
-        let game = self.game_directory()?;
+        self.profile_snapshot(Some(self.game_directory()?))
+    }
+
+    // The dashboard can show the profile targets before a game folder is chosen.
+    pub fn profile_snapshot(&self, game: Option<PathBuf>) -> Result<Snapshot> {
         let profile = self.read_profile()?;
         let base = self.base_archive(&profile);
         let base_found = base.is_file();
-        let log = fs::read_to_string(game.join("BepInEx/LogOutput.log")).ok();
+        let log = game
+            .as_ref()
+            .and_then(|path| fs::read_to_string(path.join("BepInEx/LogOutput.log")).ok());
         let mut rows = Vec::new();
         for (package, is_base) in profile
             .base_packages
@@ -401,11 +407,6 @@ impl Installer {
             .map(|p| (p, true))
             .chain(profile.mods.iter().map(|p| (p, false)))
         {
-            let installed = if is_base {
-                package_installed(&game, package)
-            } else {
-                game.join("BepInEx/plugins").join(&package.folder).is_dir()
-            };
             let (name, target) = package_name_version(&package.name);
             let source = if self.packages.join(&package.archive).is_file() {
                 "ZIP cached"
@@ -416,16 +417,25 @@ impl Installer {
             } else {
                 "local ZIP required"
             };
-            let game_state =
-                crate::versions::installed_version(&game, &package.folder, name, log.as_deref())
-                    .unwrap_or_else(|| {
-                        if installed {
-                            "Installed (version unknown)"
-                        } else {
-                            "Not installed"
-                        }
-                        .into()
-                    });
+            let game_state = match &game {
+                None => "Unchecked".into(),
+                Some(game) => {
+                    crate::versions::installed_version(game, &package.folder, name, log.as_deref())
+                        .unwrap_or_else(|| {
+                            let installed = if is_base {
+                                package_installed(game, package)
+                            } else {
+                                game.join("BepInEx/plugins").join(&package.folder).is_dir()
+                            };
+                            if installed {
+                                "Installed (version unknown)"
+                            } else {
+                                "Not installed"
+                            }
+                            .into()
+                        })
+                }
+            };
             rows.push(PackageRow {
                 key: package.folder.clone(),
                 name: name.into(),
@@ -447,7 +457,7 @@ impl Installer {
                     base.display()
                 )
             },
-            loader_present: loader_present(&game),
+            loader_present: game.as_deref().is_some_and(loader_present),
             rows,
         })
     }
