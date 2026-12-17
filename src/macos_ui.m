@@ -6,9 +6,9 @@ typedef void (*RailangProgress)(void *, const char *);
 extern char *railang_request(const char *, const char *, const char *, const char *, RailangProgress, void *);
 extern void railang_free(char *);
 
-static NSDictionary *Request(NSString *action, NSString *game, NSString *base, NSString *key,
+static NSDictionary *Request(NSString *action, NSString *game, NSString *target, NSString *key,
                              RailangProgress progress, void *context) {
-    char *reply = railang_request(action.UTF8String, game.UTF8String, base.UTF8String, key.UTF8String,
+    char *reply = railang_request(action.UTF8String, game.UTF8String, target.UTF8String, key.UTF8String,
                                   progress, context);
     NSData *data = [[NSString stringWithUTF8String:reply] dataUsingEncoding:NSUTF8StringEncoding];
     railang_free(reply);
@@ -95,7 +95,7 @@ static void Report(void *context, const char *line) {
     NSData *data = [message.body dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     if (![payload isKindOfClass:NSDictionary.class]) return;
-    for (NSString *field in @[@"action", @"game", @"base", @"key"]) {
+    for (NSString *field in @[@"action", @"game", @"target", @"key"]) {
         if (![payload[field] isKindOfClass:NSString.class]) return;
     }
     NSString *action = payload[@"action"];
@@ -107,12 +107,11 @@ static void Report(void *context, const char *line) {
         [self send:@{}];
         return;
     }
-    if ([action hasPrefix:@"browse"]) {
-        BOOL folder = [action isEqualToString:@"browseGame"];
+    if ([action isEqualToString:@"browseGame"]) {
         NSOpenPanel *panel = [NSOpenPanel openPanel];
-        panel.canChooseDirectories = folder;
-        panel.canChooseFiles = !folder;
-        panel.treatsFilePackagesAsDirectories = folder;
+        panel.canChooseDirectories = YES;
+        panel.canChooseFiles = NO;
+        panel.treatsFilePackagesAsDirectories = YES;
         [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
             self.busy = NO;
             [self send:response == NSModalResponseOK ? @{@"path":panel.URL.path} : @{}];
@@ -120,14 +119,14 @@ static void Report(void *context, const char *line) {
         return;
     }
     // Character files are handled only by the native file picker and confirmation dialog.
-    if (![@[@"defaults", @"snapshot", @"install", @"selected", @"import", @"packages", @"releases",
+    if (![@[@"defaults", @"snapshot", @"install", @"selected", @"refresh", @"target", @"backups", @"releases",
              @"update", @"modded", @"vanilla"] containsObject:action]) {
         self.busy = NO;
         [self send:@{@"error":@"Unknown action"}];
         return;
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSDictionary *result = Request(action, payload[@"game"], payload[@"base"], payload[@"key"],
+        NSDictionary *result = Request(action, payload[@"game"], payload[@"target"], payload[@"key"],
                                         Report, (__bridge void *)self);
         dispatch_async(dispatch_get_main_queue(), ^{
             self.busy = NO;

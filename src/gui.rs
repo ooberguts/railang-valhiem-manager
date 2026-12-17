@@ -31,31 +31,23 @@ impl HasWindowHandle for Host {
 struct Request {
     action: String,
     game: String,
-    base: String,
+    target: String,
     key: String,
 }
 
 enum Message {
-    Browse(String),
+    Browse,
     Progress(String),
     Done(Value),
 }
 
-fn browse(window: &nwg::Window, action: &str) -> Result<Value> {
+fn browse(window: &nwg::Window) -> Result<Value> {
     let mut dialog = nwg::FileDialog::default();
     let builder = nwg::FileDialog::builder();
-    if action == "browseGame" {
-        builder
-            .title("Choose the Valheim folder")
-            .action(nwg::FileDialogAction::OpenDirectory)
-            .build(&mut dialog)?;
-    } else {
-        builder
-            .title("Choose a ZIP file")
-            .action(nwg::FileDialogAction::Open)
-            .filters("ZIP files(*.zip)")
-            .build(&mut dialog)?;
-    }
+    builder
+        .title("Choose the Valheim folder")
+        .action(nwg::FileDialogAction::OpenDirectory)
+        .build(&mut dialog)?;
     if dialog.run(Some(window)) {
         Ok(json!({ "path": dialog.get_selected_item()? }))
     } else {
@@ -118,17 +110,14 @@ pub fn run() -> Result<()> {
                         sender.notice();
                     }
                 };
-                if matches!(
-                    request.action.as_str(),
-                    "browseGame" | "browseBase" | "browseArmory"
-                ) {
-                    post(Message::Browse(request.action));
+                if request.action == "browseGame" {
+                    post(Message::Browse);
                     return;
                 }
                 let result = dashboard::request(
                     &request.action,
                     &request.game,
-                    &request.base,
+                    &request.target,
                     &request.key,
                     &mut |line| post(Message::Progress(line)),
                 );
@@ -167,7 +156,7 @@ pub fn run() -> Result<()> {
                             send(dashboard, json!({"progress":line}));
                             continue;
                         }
-                        Message::Browse(action) => browse(&parent.0, &action)
+                        Message::Browse => browse(&parent.0)
                             .unwrap_or_else(|error| json!({"error":error.to_string()})),
                         Message::Done(value) => value,
                     };

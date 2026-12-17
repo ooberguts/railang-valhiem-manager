@@ -27,6 +27,10 @@ $fixture = Join-Path $env:RUNNER_TEMP 'railang-valheim-fixture'
 $cache = Join-Path $env:RUNNER_TEMP 'railang-packages'
 New-Item -ItemType Directory -Path $fixture | Out-Null
 New-Item -ItemType File -Path (Join-Path $fixture 'valheim.exe') | Out-Null
+New-Item -ItemType Directory -Path $cache | Out-Null
+$old = Join-Path $cache 'ValheimModding-JsonDotNET-13.0.4.zip'
+Set-Content -LiteralPath $old -Value 'untouched'
+Set-Content -LiteralPath (Join-Path $cache 'Fimbulsaga-ClientMods.zip') -Value 'untouched'
 $first = Invoke-Manager install --game $fixture --packages $cache
 $first
 $expectedFiles = @(
@@ -55,10 +59,26 @@ foreach ($file in $expectedFiles) {
 if ($first -match 'Still needed:') {
   throw 'The definitive profile has missing packages'
 }
-$second = Invoke-Manager install --offline --game $fixture --packages $cache
+$second = Invoke-Manager install --mod JsonDotNET --game $fixture --packages $cache
 $second
 if ($second -notmatch 'The available files are already in place\.') {
-  throw 'The repeated offline install was expected to leave package files in place'
+  throw 'The repeated install was expected to leave package files in place'
+}
+$versions = Invoke-Manager versions --mod JsonDotNET
+if (!$versions.Contains('13.0.3 ')) { throw 'Expected an older Thunderstore version' }
+Invoke-Manager target --mod JsonDotNET --version 13.0.3 --packages $cache
+Invoke-Manager install --mod JsonDotNET --game $fixture --packages $cache
+$down = Invoke-Manager check --game $fixture --packages $cache
+if (!$down.Contains('JsonDotNET: installed 13.0.3 (verified package); target 13.0.3')) {
+  throw 'The custom target was not installed'
+}
+Invoke-Manager target --mod JsonDotNET --version default --packages $cache
+Invoke-Manager install --mod JsonDotNET --game $fixture --packages $cache
+if ((Get-Content -LiteralPath $old) -ne 'untouched' -or
+    (Get-Content -LiteralPath (Join-Path $cache 'Fimbulsaga-ClientMods.zip')) -ne 'untouched' -or
+    @(Get-ChildItem -LiteralPath $cache -Recurse -Filter '*.zip').Count -ne 2 -or
+    @(Get-ChildItem -LiteralPath $cache -Filter 'staging-*').Count -ne 0) {
+  throw 'Expected old ZIPs to remain untouched and no new archives or staging folders'
 }
 # Reproduce a pre-existing Thunderstore copy alongside the managed DLL.
 $legacy = 'BepInEx/plugins/WackyMole-WackyEpicMMOSystem'
@@ -69,7 +89,7 @@ $before = (Get-FileHash -LiteralPath $managed).Hash
 New-Item -ItemType Directory -Path (Join-Path $fixture $legacy) | Out-Null
 Set-Content -LiteralPath $duplicate -Value 'old plugin'
 Set-Content -LiteralPath $settings -Value '{}'
-$repair = Invoke-Manager install --mod WackyEpicMMOSystem --offline --game $fixture --packages $cache
+$repair = Invoke-Manager install --mod WackyEpicMMOSystem --game $fixture --packages $cache
 $repair
 $saved = @(Get-ChildItem -Path "$cache/backups/*/$legacy/EpicMMOSystem.dll" -File)
 if ((Test-Path -LiteralPath $duplicate) -or $saved.Count -ne 1 -or
@@ -81,13 +101,14 @@ if ((Test-Path -LiteralPath $duplicate) -or $saved.Count -ne 1 -or
 $warfare = Join-Path $fixture 'BepInEx/plugins/Warfare/Warfare.dll'
 $wizardry = Join-Path $fixture 'BepInEx/plugins/Wizardry/Wizardry.dll'
 Remove-Item -LiteralPath $warfare, $wizardry
-$one = Invoke-Manager install --mod Warfare --offline --game $fixture --packages $cache
+$one = Invoke-Manager install --mod Warfare --game $fixture --packages $cache
 $one
 if (!(Test-Path -LiteralPath $warfare) -or (Test-Path -LiteralPath $wizardry)) {
   throw 'A selected install must restore Warfare and leave Wizardry alone'
 }
 $status = Invoke-Manager check --game $fixture --packages $cache
 foreach ($expected in @(
+  'JsonDotNET: installed 13.0.4 (verified package); target 13.0.4',
   'Warfare: installed 1.9.6 (verified package); target 1.9.6',
   'Epic Loot: installed 0.16.2 (verified package); target 0.16.2',
   'Quick Stack Store Sort Trash Restock: installed 1.4.16 (verified package); target 1.4.16'
@@ -96,4 +117,4 @@ foreach ($expected in @(
     throw "The manager did not report: $expected"
   }
 }
-Write-Host 'Verified fresh installation, repeat installation, duplicate backup, selected repair and package versions.'
+Write-Host 'Verified online installation, older target, reset to default, duplicate backup, selected repair and package versions.'

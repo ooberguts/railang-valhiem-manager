@@ -1,7 +1,6 @@
 use crate::installer::{Installer, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use std::path::Path;
 
 pub fn html() -> String {
     include_str!("dashboard.html")
@@ -17,7 +16,7 @@ pub fn html() -> String {
 pub fn request(
     action: &str,
     game: &str,
-    base: &str,
+    target: &str,
     key: &str,
     report: &mut dyn FnMut(String),
 ) -> Result<Value> {
@@ -30,34 +29,21 @@ pub fn request(
         }));
     }
     installer.game = game.into();
-    installer.base = base.into();
     match action {
-        "snapshot" => {
-            let directory = installer.game_directory();
-            let folder_error = directory.as_ref().err().map(|error| error.to_string());
-            let snapshot = installer.profile_snapshot(directory.ok())?;
-            let rows: Vec<_> = snapshot
-                .rows
-                .into_iter()
-                .map(|row| {
-                    json!({
-                        "key": row.key, "name": row.name, "installed": row.installed,
-                        "target": row.target, "source": row.source
-                    })
-                })
-                .collect();
-            return Ok(json!({
-                "base": snapshot.base, "loader": snapshot.loader_present,
-                "rows": rows, "folderError": folder_error,
-            }));
+        "snapshot" | "refresh" => {
+            if action == "refresh" {
+                report("Checking GitHub defaults and Thunderstore versions…".into());
+            }
+            return installer.snapshot(action == "refresh");
         }
-        "install" => installer.install_with(report)?,
-        "selected" => installer.install_selected_with(key, report)?,
-        "import" => {
-            crate::import_armory_zip(&installer, Path::new(key))?;
-            report("Armory ZIP imported. Install Armory or install all to apply it.".into());
+        "install" => installer.install(None, report)?,
+        "selected" => installer.install(Some(key), report)?,
+        "target" => {
+            let profile = crate::catalog::profile(false)?;
+            installer.save_target(profile.package(key)?, target)?;
+            report("Target saved.".into());
         }
-        "packages" => installer.open_packages()?,
+        "backups" => installer.open_backups()?,
         "releases" => {
             #[cfg(windows)]
             let mut opener = crate::windows_tool("rundll32.exe");

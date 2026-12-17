@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod catalog;
 #[cfg(target_os = "macos")]
 mod characters;
 mod dashboard;
@@ -18,7 +19,6 @@ use std::env;
 use std::ffi::c_void;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -27,17 +27,16 @@ use installer::{Installer, Result};
 
 const HELP: &str = "railang valhiem manager
 
-  check      Inspect the game folder and package cache without downloading or installing
-  install    Download pinned packages and install available mods
+  check      Compare installed, target, server and latest versions
+  versions   Show available Thunderstore releases for --mod FOLDER
+  target     Set --mod FOLDER --version X.Y.Z (or default)
+  install    Download and install all targets, or only --mod FOLDER
   update     Download and apply a newer GitHub release
 
 Options
   --game PATH       Valheim installation folder
-  --base PATH       Override the original client ZIP location
-  --packages PATH   Override the package cache
-  --profile PATH    Override the mod list JSON
-  --mod FOLDER      Install or update only this package folder
-  --offline         Use local archives only
+  --packages PATH   Override the folder for target settings and backups
+  --mod FOLDER      Package folder in the GitHub profile
   --help            Show this help
   --version         Show the installed manager version
 
@@ -112,43 +111,61 @@ fn cli(args: Vec<std::ffi::OsString>) -> Result<()> {
         update::check_and_apply(false)?;
         return Ok(());
     }
-    if action != "check" && action != "install" {
-        return Err("Choose check, install, or update. Run with --help for options.".into());
-    }
     let mut installer = Installer::defaults()?;
     let mut selected = None;
+    let mut version = None;
     while let Some(flag) = args.next() {
-        if flag == "--offline" {
-            installer.offline = true;
-            continue;
+        let value = args.next().ok_or_else(|| {
+            format!(
+                "{} needs a value. Use --help for online install options.",
+                flag.to_string_lossy()
+            )
+        })?;
+        match flag.to_str() {
+            Some("--game") => installer.game = value.into(),
+            Some("--packages") => installer.packages = value.into(),
+            Some("--mod") if action != "check" => {
+                selected = Some(value.into_string().map_err(|_| "Invalid mod name")?)
+            }
+            Some("--version") if action == "target" => {
+                version = Some(value.into_string().map_err(|_| "Invalid version")?)
+            }
+            _ => {
+                return Err(format!(
+                    "Unknown option {}. Use --help for online install options.",
+                    flag.to_string_lossy()
+                )
+                .into());
+            }
         }
-        if flag == "--mod" && action == "install" {
-            selected = Some(
-                args.next()
-                    .ok_or("--mod needs a package folder name")?
-                    .into_string()
-                    .map_err(|_| "The package folder name must be valid UTF-8")?,
-            );
-            continue;
-        }
-        let destination = match flag.to_str() {
-            Some("--game") => &mut installer.game,
-            Some("--base") => &mut installer.base,
-            Some("--packages") => &mut installer.packages,
-            Some("--profile") => &mut installer.profile,
-            _ => return Err(format!("Unknown option {}", flag.to_string_lossy()).into()),
-        };
-        *destination = args
-            .next()
-            .ok_or_else(|| format!("{} needs a path", flag.to_string_lossy()))?
-            .into();
     }
-    if action == "check" {
-        installer.check()
-    } else if let Some(folder) = selected {
-        installer.install_selected_with(&folder, &mut |message| println!("{message}"))
-    } else {
-        installer.install()
+    match action.to_str() {
+        Some("check") => installer.check(),
+        Some("install") => installer.install(selected.as_deref(), &mut |line| println!("{line}")),
+        Some("versions" | "target") => {
+            let profile = catalog::profile(false)?;
+            let package = profile.package(selected.as_deref().ok_or("Provide --mod FOLDER")?)?;
+            if action == "target" {
+                let value = version
+                    .as_deref()
+                    .ok_or("Provide --version X.Y.Z or default")?;
+                installer.save_target(package, value)?;
+                println!("{} target saved: {value}", package.name);
+            } else {
+                let targets = installer.targets()?;
+                println!(
+                    "{}: target {}; default {}",
+                    package.name,
+                    targets.get(&package.folder).unwrap_or(&package.version),
+                    package.version
+                );
+                for release in package.fetch()? {
+                    println!("{} {}", release.version_number, release.date_created);
+                }
+            }
+            Ok(())
+        }
+        _ => Err("Choose check, install, versions, target or update. Run with --help.".into()),
     }
 }
 
@@ -184,10 +201,6 @@ fn launch_valheim(modded: bool) -> Result<()> {
     command.arg(if modded { "true" } else { "false" });
     command.spawn()?;
     Ok(())
-}
-
-fn import_armory_zip(installer: &Installer, path: &Path) -> Result<()> {
-    installer.import_armory_zip(path)
 }
 
 #[cfg(windows)]

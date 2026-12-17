@@ -44,14 +44,14 @@ jobs:
           try {
             # WebView2 can still be starting after the host window becomes idle.
             # Wait for the first profile scan, including on a cold runner.
-            while ($startup.Elapsed.TotalSeconds -lt 60) {
+            while ($startup.Elapsed.TotalSeconds -lt 90) {
               $gui.Refresh()
               if ($gui.HasExited) { throw "Dashboard exited during startup with code $($gui.ExitCode)" }
               if ($gui.MainWindowTitle -eq 'Railang Valhiem Manager') { break }
               Start-Sleep -Milliseconds 250
             }
             if ($gui.MainWindowTitle -ne 'Railang Valhiem Manager') {
-              throw "Dashboard did not load within 60 seconds. Window title was '$($gui.MainWindowTitle)'"
+              throw "Dashboard did not load within 90 seconds. Window title was '$($gui.MainWindowTitle)'"
             }
             Write-Host "Dashboard ready in $($startup.ElapsedMilliseconds) ms"
             if (!$gui.CloseMainWindow()) { throw 'Could not send a close request' }
@@ -61,7 +61,7 @@ jobs:
             if (!$gui.HasExited) { $gui.Kill() }
           }
       - name: Verify fresh installation from public packages
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main')
         shell: pwsh
         run: |
           ./scripts/verify-windows-install.ps1 -Manager 'target/release/railang-valhiem-manager.exe'
@@ -91,7 +91,7 @@ jobs:
       - name: Build the universal app
         run: scripts/package-macos.sh
       - name: Verify Mac installation from public packages
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main')
         run: scripts/verify-macos-install.sh 'target/macos-release/Railang Valhiem Manager.app/Contents/MacOS/railang-valhiem-manager'
       - name: Upload app
         uses: actions/upload-artifact@v6

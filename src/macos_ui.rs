@@ -20,7 +20,7 @@ pub fn run() -> Result<()> {
 extern "C" fn railang_request(
     action: *const c_char,
     game: *const c_char,
-    base: *const c_char,
+    target: *const c_char,
     key: *const c_char,
     progress: Option<Progress>,
     context: *mut c_void,
@@ -39,7 +39,7 @@ extern "C" fn railang_request(
     let response = request(
         &text(action),
         &text(game),
-        &text(base),
+        &text(target),
         &text(key),
         &mut report,
     );
@@ -55,7 +55,7 @@ extern "C" fn railang_free(value: *mut c_char) {
 fn request(
     action: &str,
     game: &str,
-    base: &str,
+    target: &str,
     key: &str,
     report: &mut dyn FnMut(String),
 ) -> Result<Value> {
@@ -76,6 +76,6 @@ fn request(
             )?;
             return Ok(json!({ "backup": backup }));
         }
-        _ => return crate::dashboard::request(action, game, base, key, report),
+        _ => return crate::dashboard::request(action, game, target, key, report),
     }
 }

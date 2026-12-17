@@ -15,7 +15,7 @@
   <nav>
     <button data-action="servers" hidden><i data-icon="server"></i>Servers</button>
     <button data-action="characters" hidden><i data-icon="user"></i>Local characters</button>
-    <button data-action="packages"><i data-icon="package"></i>Packages</button>
+    <button data-action="backups"><i data-icon="archive"></i>Backups</button>
     <button data-action="update" class="outline"><i data-icon="download"></i>Update app</button>
   </nav>
 </header>
@@ -35,27 +35,45 @@
     <div class="toolbar">
       <h2>Mod library</h2><span id="total"></span>
       <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Search mods" aria-label="Search mods"></label>
-      <button class="round outline" data-action="snapshot" title="Check mods" aria-label="Check mods"><i data-icon="refresh"></i></button>
+      <button class="outline" data-action="refresh" title="Refresh server targets and Thunderstore versions"><i data-icon="refresh"></i>Check versions</button>
     </div>
     <div class="table" tabindex="0" aria-label="Profile packages">
-      <div class="columns headings"><span>Mod</span><span>Installed</span><span>Target</span><span>Source</span></div>
+      <div class="columns headings"><span>Mod</span><span>Installed</span><span>Target</span><span>Latest</span></div>
       <div id="rows"></div>
-      <div id="empty">Checking mods…</div>
+      <div id="empty">Checking available versions…</div>
     </div>
-    <div class="selection" hidden>
-      <button id="deselect" class="round" title="Clear selection" aria-label="Clear selection"><i data-icon="close"></i></button>
-      <div><strong id="chosen"></strong><small id="details"></small></div>
-      <button data-action="selected" class="black">Install / update selected</button>
-    </div>
+    <div class="library-note"><span id="discovery"></span><span>Select a mod to change its target</span></div>
   </section>
   <aside>
+    <section class="inspector" hidden aria-labelledby="chosen">
+      <div class="mod-title">
+        <span id="symbol"></span>
+        <div><h2 id="chosen"></h2><small id="author"></small></div>
+        <button id="deselect" class="round" title="Close details" aria-label="Close details"><i data-icon="close"></i></button>
+      </div>
+      <p id="description"></p>
+      <div class="facts">
+        <div>Installed<strong id="installed"></strong></div>
+        <div>Server default<strong id="pin"></strong></div>
+        <div>Latest<strong id="newest"></strong></div>
+      </div>
+      <div class="target-label"><label for="choice">Target version</label><button id="reset">Use default</button></div>
+      <select id="choice"></select>
+      <div id="release-info"></div>
+      <details id="dependencies"><summary></summary><ul></ul></details>
+      <p id="caution" class="warning" role="status"></p>
+      <div class="target-actions">
+        <button data-action="target" class="outline">Save target</button>
+        <button data-action="selected" class="red">Install version</button>
+      </div>
+    </section>
     <section class="overview">
       <h2>Profile status</h2>
       <div class="summary">
         <div id="ring" aria-hidden="true"><strong id="percent">–</strong></div>
         <div class="legend">
-          <div><span>Up to date</span><b id="current">–</b></div>
-          <div><span>Update needed</span><b id="outdated">–</b></div>
+          <div><span>At target</span><b id="current">–</b></div>
+          <div><span>Different version</span><b id="outdated">–</b></div>
           <div><span>Missing</span><b id="missing">–</b></div>
           <div><span id="otherLabel">Unchecked</span><b id="other">–</b></div>
         </div>
@@ -69,13 +87,9 @@
         <input id="game" placeholder="Choose Valheim" spellcheck="false">
         <button class="round" data-action="browseGame" title="Browse for Valheim" aria-label="Browse for Valheim"><i data-icon="folder"></i></button>
       </div>
-      <label for="base">Client ZIP <span>Optional</span></label>
-      <div class="path">
-        <input id="base" placeholder="Use default packages" spellcheck="false">
-        <button class="round" data-action="browseBase" title="Browse for a client ZIP" aria-label="Browse for a client ZIP"><i data-icon="folder"></i></button>
-      </div>
-      <button data-action="browseArmory" class="outline" hidden>Import Armory ZIP</button>
+      <div class="defaults"><i data-icon="cloud"></i><span id="defaults">Checking server targets…</span></div>
       <div class="loader"><i data-icon="layers"></i>BepInEx loader <strong id="loader">Checking…</strong></div>
+      <p class="guide">Install all uses your saved targets. New Thunderstore releases are optional.</p>
     </section>
   </aside>
 </main>

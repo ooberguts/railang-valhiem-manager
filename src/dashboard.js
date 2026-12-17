@@ -34,7 +34,6 @@ const modIcons = {
 const $ = selector => document.querySelector(selector);
 const actionButton = action => $('[data-action="' + action + '"]');
 const game = $("#game");
-const base = $("#base");
 let rows = [];
 let selected = null;
 let pending = "";
@@ -89,16 +88,73 @@ function summarize() {
   $("#ring").title = current + " of " + rows.length + " packages match their target versions";
 }
 
+function versionLabel(row) {
+  return row.state === "unknown" ? "Unverified" : row.installed.split(" (")[0];
+}
+
 function select(row) {
   selected = row;
   for (const button of document.querySelectorAll(".row")) {
     button.setAttribute("aria-pressed", String(button.dataset.key === row?.key));
   }
-  $(".selection").hidden = !row;
-  if (row) {
-    $("#chosen").textContent = row.name;
-    $("#details").textContent = row.installed + " · " + row.source;
+  $(".inspector").hidden = !row;
+  $(".overview").hidden = $(".setup").hidden = Boolean(row);
+  if (!row) return;
+  $("#chosen").textContent = row.name;
+  $("#author").textContent = "by " + row.owner;
+  $("#symbol").replaceChildren(icon(modIcons[row.key] || "package"));
+  $("#installed").textContent = versionLabel(row);
+  $("#installed").title = row.installed;
+  $("#pin").textContent = row.default;
+  $("#newest").textContent = row.latest || "Unknown";
+  const choice = $("#choice");
+  choice.replaceChildren(new Option(row.default + " · Server default", "default"));
+  for (const release of row.versions) {
+    const version = release.version_number;
+    if (version !== row.default || (row.custom && row.target === version)) {
+      choice.add(new Option(version + (version === row.latest ? " · Latest" : ""), version));
+    }
   }
+  if (row.custom && !row.versions.some(v => v.version_number === row.target)) {
+    choice.add(new Option(row.target + " · Unavailable", row.target));
+  }
+  choice.value = row.custom ? row.target : "default";
+  $("#dependencies").open = false;
+  $("aside").scrollTop = 0;
+  preview();
+}
+
+function changed() {
+  return selected && $("#choice").value !== (selected.custom ? selected.target : "default");
+}
+
+function preview() {
+  if (!selected) return;
+  const row = selected;
+  const value = $("#choice").value;
+  const target = value === "default" ? row.default : value;
+  const release = row.versions.find(v => v.version_number === target);
+  const unavailable = !release && value !== "default";
+  $("#description").textContent = release?.description || row.versions[0]?.description || "Check versions to retrieve this mod’s details from Thunderstore.";
+  $("#release-info").textContent = release
+    ? release.date_created.slice(0,10) + "  ·  " + (release.file_size / 1000000).toFixed(1) + " MB  ·  " + row.versions.length + " versions"
+    : "Version details unavailable";
+  const deps = release?.dependencies || [];
+  $("#dependencies").hidden = !deps.length;
+  $("#dependencies summary").textContent = "Dependencies (" + deps.length + ")";
+  $("#dependencies ul").replaceChildren(...deps.map(dep => {
+    const item = document.createElement("li");
+    item.textContent = dep;
+    return item;
+  }));
+  $("#caution").textContent = row.error ? "Thunderstore lookup failed. Check versions to retry."
+    : unavailable ? "This release is unavailable. Choose another target."
+    : target !== row.default ? "This version may be incompatible with the server." : "";
+  $("#caution").hidden = !$("#caution").textContent;
+  $("#reset").disabled = Boolean(pending) || value === "default";
+  actionButton("target").disabled = Boolean(pending) || !changed() || unavailable;
+  actionButton("selected").disabled = Boolean(pending) || unavailable || Boolean(folderError);
+  actionButton("selected").textContent = changed() ? "Save & install" : "Install " + target;
 }
 
 function cell(text, className, symbol) {
@@ -111,7 +167,7 @@ function cell(text, className, symbol) {
 
 function render() {
   const query = $("#search").value.toLowerCase().trim();
-  const visible = rows.filter(row => (row.name + " " + row.key).toLowerCase().includes(query));
+  const visible = rows.filter(row => (row.name + " " + row.key + " " + row.owner).toLowerCase().includes(query));
   if (!visible.includes(selected)) select(null);
   const list = $("#rows");
   list.replaceChildren();
@@ -122,36 +178,50 @@ function render() {
     button.className = "row columns";
     button.dataset.key = row.key;
     button.setAttribute("aria-pressed", String(row === selected));
-    button.title = row.installed + " · " + row.source;
-    const version = row.installed.split(" (")[0];
-    const cached = row.source.startsWith("ZIP cached");
-    const downloadable = row.source.startsWith("download available");
-    const source = cached ? "Cached" : downloadable ? "Download" : "Local ZIP";
+    button.title = row.installed + " · Server default " + row.default + (row.custom ? " · Custom target" : "");
+    const target = cell(row.target, "target" + (row.custom ? " custom" : ""));
+    if (row.custom) target.append(cell("Custom", "tag"));
     button.append(
       cell(row.name, "name", modIcons[row.key] || "package"),
-      cell(row.state === "unknown" ? "Unverified" : version, "installed " + row.state,
+      cell(versionLabel(row), "installed " + row.state,
         row.state === "current" ? "check" : row.state === "outdated" ? "refresh" : null),
-      cell(row.target, "target"),
-      cell(source, "source", downloadable ? "cloud" : "archive")
+      target, cell(row.latest || "Unknown", row.newer ? "latest newer" : "latest")
     );
-    button.addEventListener("click", () => select(selected === row ? null : row));
+    button.addEventListener("click", () => {
+      if (pending) return;
+      select(selected === row ? null : row);
+      if (selected && window.innerWidth <= 860) $(".inspector").scrollIntoView({block:"start"});
+    });
     list.append(button);
   }
 }
 
 function setBusy(busy) {
   document.body.classList.toggle("busy", busy);
-  for (const control of document.querySelectorAll("[data-action], .path input")) control.disabled = busy;
+  for (const control of document.querySelectorAll("button, input, select")) control.disabled = busy;
+  if (!busy) {
+    actionButton("install").disabled = !rows.length || Boolean(folderError);
+    preview();
+  }
 }
 
-function request(action, key = "") {
+let installAfterSave = false;
+let completion = "";
+let installFailed = false;
+function request(action) {
   if (pending) return;
+  if (action === "selected" && changed()) {
+    installAfterSave = true;
+    action = "target";
+  }
   pending = action;
   lastProgress = "";
   setBusy(true);
-  const payload = {action, key, game:game.value.trim(), base:base.value.trim()};
+  const payload = {action, key:selected?.key || "", game:game.value.trim(), target:$("#choice").value};
   if (action === "snapshot") status("Checking mods…");
+  if (action === "refresh") status("Checking available versions…");
   if (action === "update") status("Checking for app updates…");
+  if (action === "target") status("Saving target…");
   const bridge = window.webkit?.messageHandlers?.railang || window.ipc;
   bridge.postMessage(JSON.stringify(payload));
 }
@@ -159,18 +229,31 @@ function request(action, key = "") {
 function snapshot(result) {
   pathsChecked = true;
   folderError = result.folderError || "";
-  rows = result.rows.map(row => ({ ...row, state: classify(row) }));
-  base.title = result.base;
+  rows = result.rows.map(row => {
+    const latest = row.versions[0]?.version_number;
+    return {...row, latest, newer:latest && latest.localeCompare(row.target, "en", {numeric:true}) > 0, state:classify(row)};
+  });
   game.title = game.value;
   $("#loader").textContent = folderError ? "Unchecked" : result.loader ? "Present" : "Missing";
   $("#loader").classList.toggle("warning", !folderError && !result.loader);
-  actionButton("browseArmory").hidden = !rows.some(row => row.key.toLowerCase() === "fimbularmory");
-  select(null);
+  const custom = rows.filter(row => row.custom).length;
+  $("#defaults").textContent = (result.warning ? "Saved defaults" : "GitHub defaults") +
+    (custom ? " · " + custom + " custom" : " · " + rows.length + " mods");
+  $("#defaults").title = result.warning || "Fimbulsaga server profile";
+  const newer = rows.filter(row => row.newer).length;
+  const failed = rows.filter(row => row.error).length;
+  $("#discovery").textContent = (newer ? newer + " newer release" + (newer === 1 ? "" : "s") : failed ? "Partial results" : "No newer releases") +
+    (failed ? " · " + failed + " unavailable" : "");
+  select(rows.find(row => row.key === selected?.key) || null);
   summarize();
   render();
+  actionButton("install").disabled = !rows.length || Boolean(folderError);
+  const feedback = completion || folderError || result.warning || (failed ? "Some version checks failed. Try Check versions again." : "Checked " + rows.length + " mods on Thunderstore");
+  status(feedback, installFailed || (!completion && Boolean(folderError || result.warning || failed)));
+  installFailed = false;
+  completion = "";
 }
 
-let completion = "";
 window.receive = result => {
   if (result.progress !== undefined) {
     lastProgress = result.progress;
@@ -181,27 +264,34 @@ window.receive = result => {
   pending = "";
   setBusy(false);
   if (result.error) {
+    installAfterSave = false;
     completion = "";
+    if (action === "selected" || action === "install") {
+      installFailed = true;
+      completion = result.error;
+      return request("snapshot");
+    }
     status(result.error, true);
-    if (action === "snapshot") snapshot({rows:[], folderError:result.error, base:""});
     return;
   }
   if (action === "defaults") {
     game.value = result.game;
     $("#version").textContent = "v" + result.version;
     for (const name of ["servers", "characters"]) actionButton(name).hidden = !result.mac;
-    request("snapshot");
-  } else if (action === "snapshot") {
+    request("refresh");
+  } else if (action === "refresh" || action === "snapshot") {
     snapshot(result);
-    status(folderError || completion || "Profile checked", Boolean(folderError));
-    completion = "";
-  } else if (action.startsWith("browse")) {
+  } else if (action === "browseGame") {
     if (!result.path) return;
-    if (action === "browseArmory") return request("import", result.path);
-    (action === "browseGame" ? game : base).value = result.path;
+    game.value = result.path;
     request("snapshot");
-  } else if (["install", "selected", "import"].includes(action)) {
-    completion = lastProgress || "Installation complete";
+  } else if (action === "target" && installAfterSave) {
+    installAfterSave = false;
+    selected.custom = $("#choice").value !== "default";
+    selected.target = selected.custom ? $("#choice").value : selected.default;
+    request("selected");
+  } else if (["install", "selected", "target"].includes(action)) {
+    completion = lastProgress;
     request("snapshot");
   } else {
     status(lastProgress || result.message || "Ready");
@@ -212,24 +302,28 @@ for (const placeholder of document.querySelectorAll("[data-icon]")) {
   placeholder.replaceWith(icon(placeholder.dataset.icon));
 }
 for (const button of document.querySelectorAll("[data-action]")) {
-  button.addEventListener("click", () => request(button.dataset.action, selected?.key || ""));
+  button.addEventListener("click", () => request(button.dataset.action));
 }
 $("#search").addEventListener("input", render);
 $("#deselect").addEventListener("click", () => select(null));
-for (const input of [game, base]) {
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter") request("snapshot");
-  });
-  input.addEventListener("input", () => {
-    if (!pathsChecked) return;
-    pathsChecked = false;
-    select(null);
-    rows = rows.map(row => ({ ...row, installed:"Unchecked", state:"unchecked" }));
-    folderError = "Paths changed. Press Enter or check mods to refresh.";
-    $("#loader").textContent = "Unchecked";
-    summarize();
-    render();
-    status(folderError);
-  });
-}
+$("#choice").addEventListener("change", preview);
+$("#reset").addEventListener("click", () => { $("#choice").value = "default"; preview(); });
+document.addEventListener("keydown", event => {
+  if (!pending && event.key === "Escape" && selected && event.target !== $("#choice")) select(null);
+});
+game.addEventListener("keydown", event => {
+  if (event.key === "Enter") request("snapshot");
+});
+game.addEventListener("input", () => {
+  if (!pathsChecked) return;
+  pathsChecked = false;
+  select(null);
+  rows = rows.map(row => ({...row, installed:"Unchecked", state:"unchecked"}));
+  folderError = "Path changed. Press Enter or check versions to refresh.";
+  $("#loader").textContent = "Unchecked";
+  actionButton("install").disabled = true;
+  summarize();
+  render();
+  status(folderError);
+});
 request("defaults");
